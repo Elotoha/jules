@@ -14,7 +14,7 @@ Télécharge [l’APK](releases/briques-en-piste.apk) sur un appareil sous Andro
 4. Termine le niveau pour conserver les pièces ramassées et débloquer le suivant. Les six niveaux traversent la Base Lunaire, le Temple des Nuages, la Mégapole Atlas, le Canyon Solaire, le Glacier Boréal et la Fonderie Volcanique.
 5. Dépense tes pièces pour débloquer des pilotes et des châssis depuis leurs menus de sélection.
 
-Le jeu enregistre sur l’appareil tes choix, tes achats, tes pièces, les niveaux débloqués et tes meilleurs temps.
+Chaque pilote garde sa propre tenue. Le jeu enregistre sur l’appareil tes choix, tes achats, tes pièces, les niveaux débloqués et tes meilleurs temps.
 
 ## Compiler et tester
 

@@ -27,9 +27,28 @@ public final class GameActivity extends Activity {
     static final int TEXT = 0xfff6f7ff;
     static final int MUTED = 0xffbdc7e1;
     private static final int PILOT = 0, GARAGE = 1, MAP = 2, RACE = 3, FINISH = 4;
+    private static final String[] COLOR_NAMES = {"Origine", "Menthe", "Or", "Rose", "Bleu", "Prune", "Citron", "Blanc"};
+
+    private enum GearSlot {
+        HELMET("helmet", "Casque", World.HELMETS),
+        TOP("top", "Haut", World.TOPS),
+        BOTTOM("bottom", "Bas", World.BOTTOMS),
+        COLOR("suit", "Couleur", COLOR_NAMES);
+
+        final String key, label;
+        final String[] choices;
+
+        GearSlot(String key, String label, String[] choices) {
+            this.key = key;
+            this.label = label;
+            this.choices = choices;
+        }
+    }
+
+    private final TextView[] gearValues = new TextView[GearSlot.values().length];
     private SharedPreferences profile;
     private int screen;
-    private int pilot, suit, helmet, top, bottom, car, wheels, motor, paint, track;
+    private int pilot, car, wheels, motor, paint, track;
     private int pilotPreview, carPreview;
     private int balance, openPilots, openCars, openTracks;
     private boolean throttle, brake, paused, foreground, tickScheduled;
@@ -54,10 +73,7 @@ public final class GameActivity extends Activity {
         openCars = profile.getInt("cars", 1);
         openTracks = profile.getInt("tracks", 1);
         pilot = profile.getInt("pilot", 0);
-        suit = profile.getInt("suit", 0);
-        helmet = profile.getInt("helmet", 0);
-        top = profile.getInt("top", 0);
-        bottom = profile.getInt("bottom", 0);
+        migrateOutfit();
         car = profile.getInt("car", 0);
         wheels = profile.getInt("wheels", 0);
         motor = profile.getInt("motor", 0);
@@ -73,9 +89,26 @@ public final class GameActivity extends Activity {
     private SharedPreferences.Editor save(SharedPreferences.Editor editor) {
         return editor.putInt("balance", balance).putInt("pilots", openPilots)
             .putInt("cars", openCars).putInt("tracks", openTracks).putInt("pilot", pilot)
-            .putInt("suit", suit).putInt("helmet", helmet).putInt("top", top).putInt("bottom", bottom)
             .putInt("car", car).putInt("wheels", wheels)
             .putInt("motor", motor).putInt("paint", paint).putInt("track", track);
+    }
+
+    private void migrateOutfit() {
+        if (!profile.contains("suit")) return;
+        SharedPreferences.Editor editor = profile.edit();
+        for (GearSlot slot : GearSlot.values()) {
+            editor.putInt(gearKey(pilot, slot), profile.getInt(slot.key, 0));
+            editor.remove(slot.key);
+        }
+        editor.apply();
+    }
+
+    private static String gearKey(int pilot, GearSlot slot) {
+        return "outfit." + pilot + "." + slot.key;
+    }
+
+    private int gear(int pilot, GearSlot slot) {
+        return profile.getInt(gearKey(pilot, slot), 0);
     }
 
     private void hideBars() {
@@ -170,30 +203,14 @@ public final class GameActivity extends Activity {
         makeScreen(PILOT, "1 / 3     Pilote", wallet());
         LinearLayout menu = workshop("Personnalise ton pilote", "", SceneView.PILOT);
         addCarousel("Pilote", () -> changePilot(-1), () -> changePilot(1));
-        cycleRow(menu, "Casque", World.HELMETS[helmet], delta -> {
-            helmet = cycle(helmet, delta, World.HELMETS.length);
-            save();
-            updatePreview(SceneView.PILOT);
-            return World.HELMETS[helmet];
-        });
-        cycleRow(menu, "Haut", World.TOPS[top], delta -> {
-            top = cycle(top, delta, World.TOPS.length);
-            save();
-            updatePreview(SceneView.PILOT);
-            return World.TOPS[top];
-        });
-        cycleRow(menu, "Bas", World.BOTTOMS[bottom], delta -> {
-            bottom = cycle(bottom, delta, World.BOTTOMS.length);
-            save();
-            updatePreview(SceneView.PILOT);
-            return World.BOTTOMS[bottom];
-        });
-        cycleRow(menu, "Couleur", colorName(suit), delta -> {
-            suit = cycle(suit, delta, World.COLORS.length + 1);
-            save();
-            updatePreview(SceneView.PILOT);
-            return colorName(suit);
-        });
+        for (GearSlot slot : GearSlot.values()) {
+            gearValues[slot.ordinal()] = cycleRow(menu, slot.label, slot.choices[gear(pilotPreview, slot)], delta -> {
+                int choice = cycle(gear(pilotPreview, slot), delta, slot.choices.length);
+                profile.edit().putInt(gearKey(pilotPreview, slot), choice).apply();
+                updatePreview(SceneView.PILOT);
+                return slot.choices[choice];
+            });
+        }
         catalogAction = footer(null, null, "", this::confirmPilot);
         updatePilotMenu();
     }
@@ -211,6 +228,9 @@ public final class GameActivity extends Activity {
         World.Pilot preview = World.PILOTS[pilotPreview];
         boolean owned = owns(openPilots, pilotPreview);
         workshopSubtitle.setText(catalogIndex(pilotPreview, World.PILOTS.length) + preview.family);
+        for (GearSlot slot : GearSlot.values()) {
+            gearValues[slot.ordinal()].setText(slot.choices[gear(pilotPreview, slot)]);
+        }
         catalogAction.setText(owned ? "Construire le véhicule  ›" : unlockLabel(preview));
         walletLabel.setText(wallet());
         updatePreview(SceneView.PILOT);
@@ -247,11 +267,11 @@ public final class GameActivity extends Activity {
             updateGarageMenu();
             return World.MOTORS[motor].name;
         });
-        cycleRow(menu, "Peinture", colorName(paint), delta -> {
+        cycleRow(menu, "Peinture", COLOR_NAMES[paint], delta -> {
             paint = cycle(paint, delta, World.COLORS.length + 1);
             save();
             updateGarageMenu();
-            return colorName(paint);
+            return COLOR_NAMES[paint];
         });
         vehicleStats = addText(menu, "", 13, World.TEAL);
         catalogAction = footer("‹  Pilote", this::showPilot, "", this::confirmCar);
@@ -315,7 +335,7 @@ public final class GameActivity extends Activity {
 
     private interface CycleAction { String change(int delta); }
 
-    private void cycleRow(LinearLayout menu, String name, String value, CycleAction action) {
+    private TextView cycleRow(LinearLayout menu, String name, String value, CycleAction action) {
         LinearLayout options = optionRow(menu);
         options.addView(label(name, 13, MUTED, true), new LinearLayout.LayoutParams(0, -1, 1));
         TextView current = label(value, 13, TEXT, true);
@@ -327,6 +347,7 @@ public final class GameActivity extends Activity {
         Button next = button("›", 0xff2a3658, TEXT, () -> current.setText(action.change(1)));
         next.setContentDescription(name + " suivant");
         options.addView(next, new LinearLayout.LayoutParams(dp(42), dp(44)));
+        return current;
     }
 
     private void buy(World.Item item, Runnable success) {
@@ -543,7 +564,8 @@ public final class GameActivity extends Activity {
     private void updatePreview(int mode) {
         int selectedPilot = screen == PILOT ? pilotPreview : pilot;
         int selectedCar = screen == GARAGE ? carPreview : car;
-        World.Outfit outfit = new World.Outfit(selectedPilot, suit, helmet, top, bottom);
+        World.Outfit outfit = new World.Outfit(selectedPilot, gear(selectedPilot, GearSlot.COLOR),
+            gear(selectedPilot, GearSlot.HELMET), gear(selectedPilot, GearSlot.TOP), gear(selectedPilot, GearSlot.BOTTOM));
         World.Vehicle vehicle = vehicle(selectedCar);
         scene.preview(mode, outfit, vehicle, track);
         if (mode == SceneView.PILOT) scene.setContentDescription(outfit.pilot.name);
@@ -552,10 +574,6 @@ public final class GameActivity extends Activity {
     }
 
     private World.Vehicle vehicle(int chassis) { return new World.Vehicle(chassis, wheels, motor, paint); }
-
-    private static String colorName(int color) {
-        return new String[]{"Origine", "Menthe", "Or", "Rose", "Bleu", "Prune", "Citron", "Blanc"}[color];
-    }
 
     private static int cycle(int index, int delta, int size) { return (index + delta + size) % size; }
     private String wallet() { return balance + " pièces"; }
