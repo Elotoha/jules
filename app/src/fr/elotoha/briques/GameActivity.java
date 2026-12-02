@@ -11,6 +11,7 @@ import android.media.AudioManager;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
@@ -21,7 +22,6 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-import java.util.Locale;
 
 public final class GameActivity extends Activity {
     static final int BACKGROUND = 0xff101528;
@@ -29,7 +29,8 @@ public final class GameActivity extends Activity {
     static final int TEXT = 0xfff6f7ff;
     static final int MUTED = 0xffbdc7e1;
     private static final int PILOT = 0, GARAGE = 1, MAP = 2, RACE = 3, FINISH = 4, LOADING = 5;
-    private static final long INTRO_MS = 4000, OUTRO_MS = 1750;
+    private static final long INTRO_MS = 4000, OUTRO_MS = 1750, COUNTDOWN_MS = 2400;
+    private static final double STEP = 1.0 / 120;
     private enum Drive { FRONT, REAR, BRAKE, THROTTLE }
     private static final String[] COLOR_NAMES = {"Origine", "Menthe", "Or", "Rose", "Bleu", "Prune", "Citron", "Blanc"};
 
@@ -59,7 +60,10 @@ public final class GameActivity extends Activity {
     private final long[] pulseUntil = new long[Drive.values().length];
     private final Button[] driveButtons = new Button[Drive.values().length];
     private boolean paused, foreground, tickScheduled, nextLevelUnlocked;
-    private long lastFrame, introStart, raceEnd;
+    private long lastFrame, introStart, raceEnd, readyAt, countdownPausedAt, nextEngineUpdate;
+    private double raceStepRemainder;
+    private World.Medal raceMedal;
+    private int medalPrize;
     private final Runnable introComplete = this::finishIntro;
     private GameAudio audio;
     private World.Race race;
@@ -213,7 +217,7 @@ public final class GameActivity extends Activity {
                 .setMessage("Tu garderas les pièces déjà ramassées.")
                 .setNegativeButton("Rester", null)
                 .setPositiveButton("Quitter", (dialog, answer) -> {
-                    balance += race.coins;
+                    balance += race.collected();
                     save();
                     showMap();
                 }).show();
@@ -230,6 +234,7 @@ public final class GameActivity extends Activity {
 
     private void makeScreen(int current, String stage, String counter) {
         cancelFrame();
+        audio.stopEngine();
         screen = current;
         root = column();
         root.setBackgroundColor(BACKGROUND);
@@ -288,7 +293,9 @@ public final class GameActivity extends Activity {
         pilotPreview = pilot;
         makeScreen(PILOT, "1 / 3     Pilote", wallet());
         LinearLayout menu = workshop("Personnalise ton pilote", "", SceneView.PILOT);
-        addCarousel("Pilote", () -> changePilot(-1), () -> changePilot(1));
+        addCarousel("Pilote", () -> selectPilot(cycle(pilotPreview, -1, World.PILOTS.length)),
+            () -> selectPilot(cycle(pilotPreview, 1, World.PILOTS.length)));
+        addPreviewAction("Catalogue", () -> showCatalogue(true));
         for (GearSlot slot : GearSlot.values()) {
             gearValues[slot.ordinal()] = cycleRow(menu, slot.label, slot.choices[gear(pilotPreview, slot)], delta -> {
                 int choice = cycle(gear(pilotPreview, slot), delta, slot.choices.length);
@@ -301,8 +308,8 @@ public final class GameActivity extends Activity {
         updatePilotMenu();
     }
 
-    private void changePilot(int delta) {
-        pilotPreview = cycle(pilotPreview, delta, World.PILOTS.length);
+    private void selectPilot(int choice) {
+        pilotPreview = choice;
         if (owns(openPilots, pilotPreview) && pilot != pilotPreview) {
             audio.play(GameAudio.Cue.PILOT);
             pilot = pilotPreview;
@@ -347,7 +354,9 @@ public final class GameActivity extends Activity {
         carPreview = car;
         makeScreen(GARAGE, "2 / 3     Garage", wallet());
         LinearLayout menu = workshop("Construis ton véhicule", "", SceneView.CAR);
-        addCarousel("Châssis", () -> changeCar(-1), () -> changeCar(1));
+        addCarousel("Châssis", () -> selectCar(cycle(carPreview, -1, World.CARS.length)),
+            () -> selectCar(cycle(carPreview, 1, World.CARS.length)));
+        addPreviewAction("Catalogue", () -> showCatalogue(false));
         cycleRow(menu, "Roues", World.WHEELS[wheels].name, delta -> {
             wheels = cycle(wheels, delta, World.WHEELS.length);
             save();
@@ -371,8 +380,8 @@ public final class GameActivity extends Activity {
         updateGarageMenu();
     }
 
-    private void changeCar(int delta) {
-        carPreview = cycle(carPreview, delta, World.CARS.length);
+    private void selectCar(int choice) {
+        carPreview = choice;
         if (owns(openCars, carPreview) && car != carPreview) {
             audio.play(GameAudio.Cue.CAR);
             car = carPreview;
@@ -420,6 +429,41 @@ public final class GameActivity extends Activity {
     private static String catalogIndex(int index, int total) { return (index + 1) + " / " + total + "  ·  "; }
 
     private static String unlockLabel(World.Item item) { return "Débloquer  ·  " + item.price + " pièces"; }
+
+    private void addPreviewAction(String name, Runnable action) {
+        Button shortcut = button(name, 0xee243450, TEXT, action);
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-2, dp(36), Gravity.TOP | Gravity.RIGHT);
+        params.topMargin = params.rightMargin = dp(8);
+        previewPanel.addView(shortcut, params);
+    }
+
+    private void showCatalogue(boolean pilots) {
+        World.Item[] items = pilots ? World.PILOTS : World.CARS;
+        int selected = pilots ? pilotPreview : carPreview;
+        int owned = pilots ? openPilots : openCars;
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout entries = column();
+        entries.setPadding(dp(16), 0, dp(16), dp(12));
+        scroll.addView(entries, new ScrollView.LayoutParams(-1, -2));
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(pilots ? "Catalogue des pilotes" : "Catalogue des châssis")
+            .setView(scroll).setNegativeButton("Fermer", null).create();
+        for (int first = 0; first < items.length; first += 3) {
+            LinearLayout options = optionRow(entries);
+            options.setBaselineAligned(false);
+            for (int i = first; i < Math.min(first + 3, items.length); i++) {
+                int choice = i;
+                World.Item item = items[i];
+                String text = owns(owned, i) ? item.name : item.name + "  ·  " + item.price + " pièces";
+                option(options, text, i == selected, () -> {
+                    dialog.dismiss();
+                    if (pilots) selectPilot(choice);
+                    else selectCar(choice);
+                });
+            }
+        }
+        dialog.show();
+        if (dialog.getWindow() != null) dialog.getWindow().setBackgroundDrawable(background(PANEL, 18));
+    }
 
     private void addCarousel(String name, Runnable previous, Runnable next) {
         addSideArrow("‹", name + " précédent", Gravity.LEFT, previous);
@@ -472,15 +516,22 @@ public final class GameActivity extends Activity {
 
     private void showMap() {
         makeScreen(MAP, "3 / 3     Niveaux", wallet());
+        World.Track selectedTrack = World.TRACKS[track];
         int best = profile.getInt("longBest" + track, 0);
-        String subtitle = best > 0 ? "Meilleur temps : " + time(best / 1000.0) : "Garde l’équilibre sur les pentes.";
+        String subtitle = "Or ≤ " + time(selectedTrack.goldTime() / 1000.0)
+            + "   ·   Argent ≤ " + time(selectedTrack.silverTime() / 1000.0);
         LinearLayout menu = workshop("Choisis un niveau", subtitle, SceneView.MAP);
+        if (best > 0) addText(menu, "Record  " + time(best / 1000.0), 13, World.TEAL);
+        scene.setMedal(bestMedal(track));
+        addPreviewAction("Guide", this::showRacingGuide);
         Button selected = null;
         for (int i = 0; i < World.TRACKS.length; i++) {
             final int choice = i;
             LinearLayout options = optionRow(menu);
             String name = levelName(i);
+            World.Medal earned = bestMedal(i);
             if (!owns(openTracks, i)) name += "  ·  Verrouillé";
+            else if (earned != World.Medal.NONE) name += "  ·  " + earned.label;
             Button entry = option(options, name, i == track, () -> {
                 if (owns(openTracks, choice)) {
                     track = choice;
@@ -505,11 +556,29 @@ public final class GameActivity extends Activity {
         footer("‹  Garage", this::showGarage, "Démarrer la course  ›", this::startRace);
     }
 
+    private World.Medal bestMedal(int level) {
+        return World.Medal.values()[profile.getInt("medal" + level, 0)];
+    }
+
+    private void showRacingGuide() {
+        new AlertDialog.Builder(this).setTitle("Réussir un saut")
+            .setMessage("Prends de l’élan sur les tremplins bleus. Une fois en l’air, incline le véhicule avec un bouton de gauche, puis relâche avant de toucher la piste.\n\n"
+                + "Une figure suivie d’un atterrissage droit rapporte des pièces et un turbo. Garde Accélérer enfoncé pour en profiter.\n\n"
+                + "Les médailles récompensent le chrono à l’arrivée. Chaque nouvelle médaille ajoute des pièces.")
+            .setPositiveButton("Jouer", null).show();
+    }
+
     private static String levelName(int level) { return (level + 1) + "  ·  " + World.TRACKS[level].name; }
 
     private void startRace() {
         race = new World.Race(World.TRACKS[track], vehicle(car));
         raceEnd = 0;
+        readyAt = SystemClock.uptimeMillis() + COUNTDOWN_MS;
+        nextEngineUpdate = 0;
+        countdownPausedAt = 0;
+        raceStepRemainder = 0;
+        raceMedal = World.Medal.NONE;
+        medalPrize = 0;
         nextLevelUnlocked = false;
         makeScreen(RACE, levelName(track), "");
         raceProgress = label("", 14, World.GOLD, true);
@@ -542,8 +611,8 @@ public final class GameActivity extends Activity {
         controls.addView(controlPair(
             driveButton("Freiner", 0xfff3a5bb, Drive.BRAKE),
             driveButton("Accélérer", World.GOLD, Drive.THROTTLE)), new LinearLayout.LayoutParams(0, -1, 1.65f));
+        scene.setCountdown(3);
         setPaused(false);
-        audio.play(GameAudio.Cue.START);
     }
 
     private LinearLayout controlPair(Button first, Button second) {
@@ -600,9 +669,16 @@ public final class GameActivity extends Activity {
     }
 
     private void setPaused(boolean value) {
+        if (value && !paused && readyAt != 0) countdownPausedAt = SystemClock.uptimeMillis();
+        if (!value && countdownPausedAt != 0) {
+            readyAt += SystemClock.uptimeMillis() - countdownPausedAt;
+            countdownPausedAt = 0;
+        }
         paused = value;
+        if (paused) audio.stopEngine();
         releaseControls();
         lastFrame = 0;
+        raceStepRemainder = 0;
         if (screen == RACE) {
             pauseButton.setText(value ? "Reprendre" : "Pause");
             scene.setPaused(value);
@@ -634,36 +710,72 @@ public final class GameActivity extends Activity {
                     showRaceResult();
                     return;
                 }
-            } else {
-                boolean gas = pressed(Drive.THROTTLE, now);
-                boolean front = pressed(Drive.FRONT, now);
-                boolean rear = pressed(Drive.REAR, now);
-                if (lastFrame != 0 && (race.seconds > 0 || gas || front || rear)) {
-                    double dt = Math.min(0.05, (now - lastFrame) / 1000.0);
-                    race.step(dt, gas, pressed(Drive.BRAKE, now), front, rear);
+            } else if (readyAt != 0) {
+                int remaining = Math.max(0, (int) Math.ceil((readyAt - now) / 800.0));
+                scene.setCountdown(remaining);
+                if (remaining == 0) {
+                    readyAt = 0;
+                    audio.play(GameAudio.Cue.START);
                 }
-                if (race.isOver()) recordRace(now);
-                scene.invalidate();
                 updateRaceHud();
+            } else {
+                runRaceFrame(now);
             }
             lastFrame = now;
             scheduleFrame();
         }
     };
 
+    private void runRaceFrame(long now) {
+        boolean gas = pressed(Drive.THROTTLE, now);
+        boolean front = pressed(Drive.FRONT, now);
+        boolean rear = pressed(Drive.REAR, now);
+        boolean brake = pressed(Drive.BRAKE, now);
+        int jumps = race.jumps;
+        int tricks = race.tricks;
+        int landings = race.cleanLandings;
+        int coins = race.coins;
+        if (lastFrame != 0 && (race.seconds > 0 || gas || front || rear)) {
+            raceStepRemainder += Math.min(0.13, (now - lastFrame) / 1000.0);
+            while (raceStepRemainder >= STEP && !race.isOver()) {
+                race.step(STEP, gas, brake, front, rear);
+                raceStepRemainder -= STEP;
+            }
+        }
+        if (race.isOver()) {
+            recordRace(now);
+        } else {
+            if (race.tricks > tricks) {
+                audio.play(GameAudio.Cue.TRICK);
+                scene.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            } else if (race.jumps > jumps) audio.play(GameAudio.Cue.JUMP);
+            else if (race.cleanLandings > landings) audio.play(GameAudio.Cue.LANDING);
+            else if (race.coins > coins) audio.play(GameAudio.Cue.COIN);
+            if (now >= nextEngineUpdate) {
+                audio.updateEngine(race.speed, gas && !brake, race.airborne);
+                nextEngineUpdate = now + 90;
+            }
+        }
+        scene.invalidate();
+        updateRaceHud();
+    }
+
     private void updateRaceHud() {
         int completion = (int) (race.x / race.track.length * 100);
-        showValue(raceProgress, race.coins + " pièces  ·  " + completion + " %");
+        showValue(raceProgress, race.collected() + " pièces  ·  " + completion + " %");
         showValue(raceSpeed, "Vitesse " + (int) race.speed);
         String status;
         if (race.isOver()) status = race.finished ? "Arrivée" : "Retournement";
         else if (paused) status = "En pause";
-        else if (Math.abs(race.pitch) > 54) status = "Relâche la levée !";
+        else if (readyAt != 0) status = "Prêt au départ";
+        else if (Math.abs(race.pitch) > 51) status = "Relâche la levée !";
+        else if (race.boost > 0) status = "Turbo  ·  " + time(race.seconds);
+        else if (race.airborne) status = "En l’air  ·  " + time(race.seconds);
         else if (race.seconds == 0) status = "Maintiens Accélérer";
-        else if (race.track.slope(race.x) < -0.15) status = "Descente · " + time(race.seconds);
+        else if (race.track.slope(race.x) < -0.15) status = "Descente  ·  " + time(race.seconds);
         else status = time(race.seconds);
         showValue(raceWarning, status);
-        raceWarning.setTextColor(Math.abs(race.pitch) > 54 ? World.PINK : MUTED);
+        raceWarning.setTextColor(Math.abs(race.pitch) > 51 ? World.PINK : race.boost > 0 ? World.GOLD : MUTED);
     }
 
     private static void showValue(TextView view, String value) {
@@ -672,6 +784,7 @@ public final class GameActivity extends Activity {
 
     private void recordRace(long now) {
         raceEnd = now;
+        audio.stopEngine();
         releaseControls();
         pauseButton.setEnabled(false);
         for (Button button : driveButtons) button.setEnabled(false);
@@ -681,6 +794,13 @@ public final class GameActivity extends Activity {
             nextLevelUnlocked = track + 1 < World.TRACKS.length && !owns(openTracks, track + 1);
             if (nextLevelUnlocked) openTracks |= 1 << (track + 1);
             int millis = (int) Math.round(race.seconds * 1000);
+            raceMedal = race.track.medal(millis);
+            World.Medal previous = bestMedal(track);
+            medalPrize = raceMedal.upgradePrize(previous);
+            if (raceMedal.ordinal() > previous.ordinal()) {
+                editor.putInt("medal" + track, raceMedal.ordinal());
+                balance += medalPrize;
+            }
             String key = "longBest" + track;
             int best = profile.getInt(key, Integer.MAX_VALUE);
             editor.putInt(key, Math.min(millis, best));
@@ -693,16 +813,21 @@ public final class GameActivity extends Activity {
         if (race.rolledOver) {
             makeScreen(FINISH, levelName(track), wallet());
             LinearLayout menu = workshop("Véhicule retourné", "La course est terminée.", SceneView.WRECK);
-            addText(menu, "+" + race.coins + " pièces conservées", 19, World.GOLD);
+            addText(menu, "+" + race.collected() + " pièces conservées", 19, World.GOLD);
             addText(menu, "Relâche les boutons de levée pour remettre les roues au sol.", 14, TEXT);
             footer("‹  Niveaux", this::showMap, "Réessayer  ›", this::startRace);
             return;
         }
         makeScreen(FINISH, "Arrivée", wallet());
         LinearLayout menu = workshop("Niveau terminé !", levelName(track) + "  ·  " + time(race.seconds), SceneView.CAR);
-        addText(menu, "+" + race.coins + " pièces ramassées", 19, World.GOLD);
-        addText(menu, "+" + race.bonus() + " pièces de bonus", 16, World.TEAL);
+        scene.setMedal(raceMedal);
+        addText(menu, "Médaille " + raceMedal.label + "   ·   +" + (race.reward() + medalPrize) + " pièces", 19, raceMedal.color);
+        addText(menu, race.coins + " ramassées   ·   " + race.stuntCoins + " de figures   ·   " + race.bonus() + " d’arrivée",
+            13, MUTED);
+        if (medalPrize > 0) addText(menu, "Nouvelle médaille  +" + medalPrize + " pièces", 14, World.TEAL);
+        addText(menu, race.tricks + " figure(s)   ·   " + race.cleanLandings + " atterrissage(s) propre(s)", 13, TEXT);
         if (nextLevelUnlocked) addText(menu, "Débloqué : " + World.TRACKS[track + 1].name, 15, World.TEAL);
+        option(optionRow(menu), "Rejouer ce niveau", false, this::startRace);
         if (track + 1 < World.TRACKS.length) {
             footer("‹  Garage", this::showGarage, "Niveau suivant  ›", () -> {
                 track++;
@@ -732,7 +857,8 @@ public final class GameActivity extends Activity {
     private String wallet() { return balance + " pièces"; }
 
     private static String time(double seconds) {
-        return String.format(Locale.FRANCE, "%.1f s", seconds);
+        long tenths = Math.round(seconds * 10);
+        return (tenths / 10) + "," + (tenths % 10) + " s";
     }
 
     private Button footer(String back, Runnable secondary, String next, Runnable primary) {

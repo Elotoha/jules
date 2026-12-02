@@ -51,6 +51,12 @@ def tip(t):
                                 + 0.27 * sin(2 * pi * (281 * t - 197 * t * t)))
 
 
+def engine(t):
+    return (0.27 * sin(2 * pi * 77 * t) + 0.18 * sin(2 * pi * 154 * t)
+            + 0.11 * sin(2 * pi * 231 * t) + 0.07 * sin(2 * pi * 386 * t)
+            + 0.035 * sin(2 * pi * 521 * t)) * (0.86 + 0.13 * sin(2 * pi * 11 * t))
+
+
 if __name__ == "__main__":
     OUTPUT.mkdir(parents=True, exist_ok=True)
     write("space_intro", 4, launch)
@@ -60,3 +66,8 @@ if __name__ == "__main__":
     chime("race_start", (294, 294, 440), 0.09, 0.20)
     chime("race_win", (392, 523.25, 659.25, 783.99, 1046.5), 0.11, 0.33)
     write("race_rollover", 0.72, tip)
+    chime("race_coin", (784, 1174.66), 0.036, 0.11)
+    chime("race_jump", (220, 329.63, 523.25), 0.038, 0.15)
+    chime("race_landing", (164.81, 246.94), 0.034, 0.13)
+    chime("race_trick", (392, 659.25, 880, 1318.51), 0.052, 0.23)
+    write("race_engine", 1, engine)

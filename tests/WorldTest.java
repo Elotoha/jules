@@ -10,8 +10,10 @@ public final class WorldTest {
         assertRollover(true);
         assertRollover(false);
         assertPurchases();
+        assertTricks();
+        assertMedals();
         int combinations = assertCompletable();
-        System.out.printf("OK — quatre commandes, descente, retournement, pièces et %d combinaisons véhicule/niveau.%n", combinations);
+        System.out.printf("OK — commandes, sauts, figures, turbo, médailles, pièces et %d combinaisons véhicule/niveau.%n", combinations);
     }
 
     private static void assertControls() {
@@ -79,6 +81,53 @@ public final class WorldTest {
         check(World.CARS.length <= Integer.SIZE && World.PILOTS.length <= Integer.SIZE, "Les achats tiennent dans les masques de sauvegarde.");
     }
 
+    private static void assertTricks() {
+        World.Race slow = create(0, 0, 0, 0);
+        slow.x = slow.track.ramps[0] - 4;
+        slow.speed = 25;
+        for (int i = 0; i < 30; i++) slow.step(STEP, false, false, false, false);
+        check(slow.x > slow.track.ramps[0] && slow.jumps == 0, "Traverser un tremplin au ralenti ne fait pas décoller.");
+
+        World.Race race = create(0, 0, 0, 0);
+        double height = 0;
+        for (int i = 0; i < 1800 && race.tricks < 2 && !race.isOver(); i++) {
+            boolean tilt = race.airborne && race.flightSeconds < 0.39;
+            race.step(STEP, true, false, tilt, false);
+            height = Math.max(height, race.airHeight());
+        }
+        check(race.jumps >= 2 && height > 30, "Les tremplins soulèvent réellement le véhicule.");
+        check(race.tricks == 2 && race.cleanLandings >= 2 && race.streak == 2, "Incliner puis relâcher valide une série.");
+        check(race.stuntCoins == 14 && race.boost > 2, "Les figures rapportent 6 puis 8 pièces et déclenchent un turbo.");
+        for (int i = 0; i < 120 && !race.isOver(); i++) race.step(STEP, true, false, false, false);
+        check(race.speed > race.vehicle.topSpeed + 30, "Le turbo améliore réellement la vitesse.");
+        for (int i = 0; i < 160 && !race.isOver(); i++) race.step(STEP, true, false, true, false);
+        check(race.rolledOver && race.reward() == race.coins + 14, "La casse conserve le gain des figures.");
+
+        World.Race straight = create(0, 0, 0, 0);
+        World.Race styled = create(0, 0, 0, 0);
+        for (int i = 0; i < 6000 && !(straight.isOver() && styled.isOver()); i++) {
+            straight.step(STEP, true, false, false, false);
+            boolean tilt = styled.airborne && styled.flightSeconds < 0.39;
+            styled.step(STEP, true, false, tilt, false);
+        }
+        check(straight.finished && styled.finished && styled.seconds < straight.seconds && styled.tricks > 0,
+            "Une course avec des figures peut améliorer le chrono.");
+    }
+
+    private static void assertMedals() {
+        for (World.Track track : World.TRACKS) {
+            check(track.medal(0) == World.Medal.NONE, "Un abandon ne rapporte pas de médaille.");
+            check(track.medal(track.goldTime()) == World.Medal.GOLD, "Le chrono affiché pour l’or suffit.");
+            check(track.medal(track.goldTime() + 49) == World.Medal.GOLD, "La médaille correspond au dixième affiché.");
+            check(track.medal(track.goldTime() + 50) == World.Medal.SILVER, "Juste après l’or, le joueur reçoit l’argent.");
+            check(track.medal(track.silverTime() + 50) == World.Medal.BRONZE, "Une arrivée plus lente reçoit le bronze.");
+        }
+        check(World.Medal.BRONZE.upgradePrize(World.Medal.NONE) == 10, "La première médaille rapporte un prix.");
+        check(World.Medal.GOLD.upgradePrize(World.Medal.SILVER) == 25, "Une amélioration ajoute la différence du prix.");
+        check(World.Medal.SILVER.upgradePrize(World.Medal.SILVER) == 0, "Une médaille déjà acquise ne paie pas deux fois.");
+        check(World.Medal.BRONZE.upgradePrize(World.Medal.GOLD) == 0, "Une course plus lente ne retire pas de prix.");
+    }
+
     private static int assertCompletable() {
         int count = 0;
         for (int track = 0; track < World.TRACKS.length; track++) {
@@ -90,7 +139,8 @@ public final class WorldTest {
                         for (int frame = 0; frame < 14400 && !race.isOver(); frame++) {
                             race.step(STEP, true, false, false, false);
                         }
-                        if (!race.finished || race.coins != race.track.coins.length || race.reward() <= race.coins) {
+                        if (!race.finished || race.coins != race.track.coins.length || race.jumps == 0
+                            || race.cleanLandings == 0 || race.reward() <= race.coins) {
                             throw new AssertionError("Termine avec toutes les pièces et le bonus : niveau "
                                 + (track + 1) + ", châssis " + car + ", roues " + wheels + ", moteur " + motor);
                         }

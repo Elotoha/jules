@@ -166,6 +166,22 @@ final class World {
         }
     }
 
+    enum Medal {
+        NONE("", 0, 0), BRONZE("Bronze", 0xffd8986b, 10),
+        SILVER("Argent", 0xffcfdeed, 25), GOLD("Or", World.GOLD, 50);
+
+        final String label;
+        final int color, prize;
+
+        Medal(String label, int color, int prize) {
+            this.label = label;
+            this.color = color;
+            this.prize = prize;
+        }
+
+        int upgradePrize(Medal previous) { return Math.max(0, prize - previous.prize); }
+    }
+
     static final class Track {
         private static final int SEGMENT_LENGTH = 240;
         final String name;
@@ -173,8 +189,10 @@ final class World {
         final double[] heights;
         final double length;
         final double[] coins;
+        final double[] ramps;
 
-        Track(String name, int accent, int groundColor, int segments, int seed, int relief, double... opening) {
+        Track(String name, int accent, int groundColor, int segments, int seed, int relief,
+              int[] rampSegments, double... opening) {
             this.name = name;
             this.accent = accent;
             this.groundColor = groundColor;
@@ -186,6 +204,8 @@ final class World {
                 heights[i] = relief * (ridge + (variation.nextDouble() - 0.5) * 0.35);
             }
             length = segments * SEGMENT_LENGTH;
+            ramps = new double[rampSegments.length];
+            for (int i = 0; i < ramps.length; i++) ramps[i] = rampSegments[i] * SEGMENT_LENGTH + 38;
             coins = new double[(int) ((length - 180) / 88)];
             for (int i = 0; i < coins.length; i++) coins[i] = 140 + i * 88;
         }
@@ -200,6 +220,17 @@ final class World {
 
         String distance() { return String.format(Locale.FRANCE, "%.1f km", length / 1000); }
 
+        int goldTime() { return (int) (length / 211 * 10) * 100; }
+        int silverTime() { return (int) (length / 181 * 10) * 100; }
+
+        Medal medal(int millis) {
+            if (millis <= 0) return Medal.NONE;
+            long displayedTime = ((millis + 50L) / 100) * 100;
+            if (displayedTime <= goldTime()) return Medal.GOLD;
+            if (displayedTime <= silverTime()) return Medal.SILVER;
+            return Medal.BRONZE;
+        }
+
         // Use the surface below the two axles for both simulation and drawing.
         double slope(double x) { return (ground(x + 40) - ground(x - 40)) / 80; }
         double contactHeight(double x) { return (ground(x + 40) + ground(x - 40)) / 2; }
@@ -208,21 +239,28 @@ final class World {
 
     static final Track[] TRACKS = {
         new Track("Base Lunaire", TEAL, 0xff3d455e, 52, 18, 83,
+            new int[]{2, 8, 15, 23, 31, 39, 47},
             0, 0, 32, -40, 58, 21, -54, 46, 8, -24),
         new Track("Temple des Nuages", PURPLE, 0xff53425a, 56, 23, 106,
+            new int[]{2, 6, 13, 20, 27, 34, 41, 49},
             0, 0, 58, -45, 54, -28, 62, 65, 2, -44, 75),
         new Track("Mégapole Atlas", GOLD, 0xff283243, 60, 35, 122,
+            new int[]{4, 9, 15, 22, 30, 37, 45, 54},
             0, 0, -36, 44, 75, -57, 48, -50, 33, 99, -55),
         new Track("Canyon Solaire", 0xffffad6f, 0xff884e44, 64, 46, 143,
+            new int[]{2, 7, 14, 21, 28, 35, 42, 49, 57},
             0, 0, 77, -46, -72, 47, 98, 21, -61, 93, -20),
         new Track("Glacier Boréal", 0xffacebff, 0xff386486, 70, 57, 159,
+            new int[]{5, 9, 16, 23, 30, 37, 44, 51, 59, 65},
             0, 0, -75, -78, 20, 105, 51, -69, 84, 52, -92),
         new Track("Fonderie Volcanique", 0xffff8762, 0xff45313d, 76, 62, 181,
+            new int[]{3, 5, 12, 19, 26, 33, 40, 47, 54, 62, 69},
             0, 0, 74, 112, -76, 108, 12, -95, 55, 103, -90)
     };
 
     static final class Race {
         private static final double ROLLOVER_ANGLE = 87;
+        private static final double FLIGHT_GRAVITY = 278;
         final Track track;
         final Vehicle vehicle;
         double x = 70;
@@ -230,8 +268,22 @@ final class World {
         double seconds;
         double pitch;
         double pitchVelocity;
+        double altitude;
+        double verticalSpeed;
+        double flightSeconds;
+        double boost;
+        double lastTrickTime = -10;
         int coins;
         int nextCoin;
+        int nextRamp;
+        int jumps;
+        int cleanLandings;
+        int tricks;
+        int streak;
+        int stuntCoins;
+        int lastTrickBonus;
+        boolean airborne;
+        boolean trickAttempt;
         boolean finished;
         boolean rolledOver;
 
@@ -243,30 +295,12 @@ final class World {
         void step(double dt, boolean throttle, boolean brake, boolean liftFront, boolean liftRear) {
             if (isOver() || dt <= 0) return;
             seconds += dt;
-            double grade = track.slope(x);
-            double gravity = -171 * grade;
-            boolean powering = throttle && !brake;
-            // Under power, the gearbox keeps enough torque to climb every grade on the courses.
-            if (powering) gravity = Math.max(gravity, -vehicle.acceleration * 0.72);
-            double drive = brake ? -340 : powering ? vehicle.acceleration : 0;
-            double resistance = 6 + speed * 0.045;
+            boost = Math.max(0, boost - dt);
             double speedBefore = speed;
-            double limit = vehicle.topSpeed + Math.max(0, -grade * 38);
-            speed = clamp(speed + (drive + gravity - resistance) * dt, 0, limit);
+            updateSpeed(dt, throttle, brake);
             double nextX = Math.min(track.length, x + speed * dt);
-
-            double groundChange = track.angle(nextX) - track.angle(x);
-            double response = 6.2 + vehicle.grip * 0.026 + vehicle.armor * 0.08;
-            if (liftFront != liftRear) {
-                double wheelTorque = liftFront ? 77 : -77;
-                pitchVelocity += (wheelTorque - pitchVelocity) * 6 * dt;
-            } else {
-                double acceleration = (speed - speedBefore) / dt;
-                double wheelie = powering ? clamp(acceleration * 0.21, 0, 19) : 0;
-                double brakingDip = brake && speed > 0 ? 5 : 0;
-                pitchVelocity += ((wheelie - brakingDip - pitch) * 24 - pitchVelocity * response) * dt;
-            }
-            pitch += pitchVelocity * dt - groundChange * (0.25 + speed / 650);
+            updatePitch(dt, throttle && !brake, brake, liftFront, liftRear, speedBefore, nextX);
+            if (Math.abs(pitch) < ROLLOVER_ANGLE) updateFlight(dt, nextX, liftFront != liftRear);
             x = nextX;
             while (nextCoin < track.coins.length && track.coins[nextCoin] <= x + 20) {
                 nextCoin++;
@@ -277,11 +311,92 @@ final class World {
             finished = !rolledOver && x >= track.length;
         }
 
+        private void updateSpeed(double dt, boolean throttle, boolean brake) {
+            double grade = airborne ? 0 : track.slope(x);
+            double gravity = -171 * grade;
+            boolean powering = throttle && !brake;
+            // Under power, the gearbox keeps enough torque to climb every grade on the courses.
+            if (powering) gravity = Math.max(gravity, -vehicle.acceleration * 0.72);
+            double drive = brake ? (airborne ? -76 : -340) : powering ? vehicle.acceleration : 0;
+            if (powering && airborne) drive *= 0.34;
+            if (powering && boost > 0) drive += 66;
+            double resistance = airborne ? 2 + speed * 0.022 : 6 + speed * 0.045;
+            double limit = vehicle.topSpeed + Math.max(0, -grade * 38);
+            if (boost > 0 && !brake) limit += 57;
+            speed = clamp(speed + (drive + gravity - resistance) * dt, 0, limit);
+        }
+
+        private void updatePitch(double dt, boolean powering, boolean brake, boolean liftFront,
+                                 boolean liftRear, double speedBefore, double nextX) {
+            double groundChange = track.angle(nextX) - track.angle(x);
+            double response = 6.2 + vehicle.grip * 0.026 + vehicle.armor * 0.08;
+            if (liftFront != liftRear) {
+                double wheelTorque = airborne ? 124 : 77;
+                if (liftRear) wheelTorque = -wheelTorque;
+                pitchVelocity += (wheelTorque - pitchVelocity) * 6 * dt;
+            } else {
+                double acceleration = (speed - speedBefore) / dt;
+                double wheelie = powering && !airborne ? clamp(acceleration * 0.21, 0, 19) : 0;
+                double brakingDip = brake && speed > 0 && !airborne ? 5 : 0;
+                pitchVelocity += ((wheelie - brakingDip - pitch) * (airborne ? 29 : 24)
+                    - pitchVelocity * response) * dt;
+            }
+            pitch += pitchVelocity * dt - groundChange * (0.25 + speed / 650);
+        }
+
+        private void updateFlight(double dt, double nextX, boolean leaning) {
+            if (airborne) {
+                flightSeconds += dt;
+                verticalSpeed -= FLIGHT_GRAVITY * dt;
+                altitude += verticalSpeed * dt;
+                if (leaning && Math.abs(pitch) >= 25) trickAttempt = true;
+                if (altitude <= track.contactHeight(nextX)) land();
+            }
+            while (nextRamp < track.ramps.length && track.ramps[nextRamp] <= nextX) {
+                double lip = track.ramps[nextRamp++];
+                if (lip > x && !airborne && speed >= 103) {
+                    airborne = true;
+                    altitude = track.contactHeight(nextX) + 4;
+                    verticalSpeed = 72 + Math.min(87, speed * 0.35);
+                    flightSeconds = 0;
+                    trickAttempt = false;
+                    jumps++;
+                }
+            }
+        }
+
+        private void land() {
+            airborne = false;
+            double angle = Math.abs(pitch);
+            if (angle > 60 + vehicle.armor * 0.9) {
+                pitch = Math.copySign(ROLLOVER_ANGLE, pitch);
+                return;
+            }
+            if (angle <= 21 && flightSeconds >= 0.32) {
+                cleanLandings++;
+                if (trickAttempt) {
+                    tricks++;
+                    streak++;
+                    lastTrickBonus = 6 + 2 * Math.min(streak - 1, 4);
+                    lastTrickTime = seconds;
+                    stuntCoins += lastTrickBonus;
+                    boost = 2.65;
+                }
+            } else {
+                streak = 0;
+                speed *= 0.77;
+            }
+        }
+
+        double airHeight() { return airborne ? Math.max(0, altitude - track.contactHeight(x)) : 0; }
+
         boolean isOver() { return finished || rolledOver; }
 
         int bonus() { return finished ? 18 : 0; }
 
-        int reward() { return coins + bonus(); }
+        int collected() { return coins + stuntCoins; }
+
+        int reward() { return collected() + bonus(); }
     }
 
     private static double clamp(double value, double min, double max) {

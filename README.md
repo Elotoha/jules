@@ -8,13 +8,14 @@ Télécharge [l’APK](releases/briques-en-piste.apk) sur un appareil sous Andro
 
 ## Jouer
 
-1. Après le chargement musical, utilise les flèches pour parcourir les 18 pilotes et les 24 châssis. Chaque pilote garde son casque, son haut, son bas et sa couleur. Le bouton **Son** coupe ou réactive la musique et les bruitages.
+1. Après le chargement musical, utilise les flèches ou le **Catalogue** pour parcourir les 18 pilotes et les 24 châssis. Chaque pilote garde son casque, son haut, son bas et sa couleur. Le bouton **Son** coupe ou réactive la musique et les bruitages.
 2. En course, maintiens **Accélérer** ou **Freiner** à droite. En descente, la gravité fait avancer le véhicule. Une forte accélération peut soulever légèrement les roues avant.
 3. À gauche, **Lever l’avant** et **Lever l’arrière** te permettent de basculer le véhicule. Relâche le bouton pour retrouver ton équilibre. Un retournement met fin à la course. Les pièces ramassées restent dans ton portefeuille, même si tu te retournes ou quittes la course.
-4. Termine un niveau pour débloquer le suivant. Les six circuits mesurent de 12,5 à 18,2 km et traversent la Base Lunaire, le Temple des Nuages, la Mégapole Atlas, le Canyon Solaire, le Glacier Boréal et la Fonderie Volcanique.
-5. Dépense tes pièces pour débloquer des pilotes et des châssis dans leurs menus de sélection.
+4. Prends de l’élan sur les tremplins bleus. Une fois en l’air, incline le véhicule puis relâche avant de toucher la piste. Une figure suivie d’un atterrissage droit rapporte des pièces et un turbo. Garde **Accélérer** enfoncé pour en profiter. Les figures en série augmentent le gain.
+5. Termine un niveau pour débloquer le suivant. L’arrivée donne une médaille de bronze, d’argent ou d’or selon ton chrono. Le menu des niveaux affiche les objectifs et tes médailles. Une médaille améliorée crédite les pièces supplémentaires une seule fois.
+6. Les six circuits mesurent de 12,5 à 18,2 km et traversent la Base Lunaire, le Temple des Nuages, la Mégapole Atlas, le Canyon Solaire, le Glacier Boréal et la Fonderie Volcanique. Utilise tes pièces pour débloquer des pilotes et des châssis.
 
-Le jeu enregistre sur l’appareil tes tenues, tes achats, tes pièces, les niveaux débloqués et tes meilleurs temps. Les circuits allongés ont leurs propres chronos.
+Le jeu enregistre sur l’appareil tes tenues, tes achats, tes pièces, les niveaux débloqués, tes meilleurs temps et tes médailles.
 
 ## Compiler et tester
 

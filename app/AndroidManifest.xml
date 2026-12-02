@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="fr.elotoha.briques" android:versionCode="4" android:versionName="1.2">
+    package="fr.elotoha.briques" android:versionCode="5" android:versionName="1.3">
     <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="35" />
     <application android:allowBackup="false" android:icon="@drawable/ic_launcher"
         android:label="Briques en Piste" android:theme="@android:style/Theme.Material.NoActionBar">
