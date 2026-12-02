@@ -55,10 +55,11 @@ final class SceneView extends View {
     }
 
     private Drifter[] launchCrew;
-    private long loadingStart, loadingDuration;
+    private long loadingStart;
     private Runnable onLoadingVisible;
     private float outroProgress;
-    private int countdown;
+    private int countdown, raceHudTop;
+    private boolean driving, braking;
     private World.Medal medal = World.Medal.NONE;
 
     private int mode, trackIndex;
@@ -79,9 +80,8 @@ final class SceneView extends View {
         invalidate();
     }
 
-    void loadInSpace(long duration, Runnable onVisible) {
+    void loadInSpace(Runnable onVisible) {
         mode = LOADING;
-        loadingDuration = duration;
         onLoadingVisible = onVisible;
         Random random = new Random();
         launchCrew = new Drifter[]{
@@ -99,6 +99,17 @@ final class SceneView extends View {
     void setOutroProgress(float progress) {
         outroProgress = progress;
         invalidate();
+    }
+
+    void setRaceHudTop(int pixels) {
+        if (raceHudTop == pixels) return;
+        raceHudTop = pixels;
+        invalidate();
+    }
+
+    void setDriving(boolean driving, boolean braking) {
+        this.driving = driving;
+        this.braking = braking;
     }
 
     void setCountdown(int value) {
@@ -123,11 +134,13 @@ final class SceneView extends View {
         float w = getWidth(), h = getHeight();
         if (w <= 0 || h <= 0) return;
         canvas.save();
-        path.reset();
-        float radius = 16 * getResources().getDisplayMetrics().density;
-        rect.set(0, 0, w, h);
-        path.addRoundRect(rect, radius, radius, Path.Direction.CW);
-        canvas.clipPath(path);
+        if (mode != RACE && mode != LOADING) {
+            path.reset();
+            float radius = 16 * getResources().getDisplayMetrics().density;
+            rect.set(0, 0, w, h);
+            path.addRoundRect(rect, radius, radius, Path.Direction.CW);
+            canvas.clipPath(path);
+        }
         if (mode == LOADING) {
             if (onLoadingVisible != null) {
                 loadingStart = SystemClock.uptimeMillis();
@@ -137,11 +150,11 @@ final class SceneView extends View {
             float scale = Math.min(h / 460, w / 850);
             canvas.scale(scale, scale);
             drawLoading(canvas, w / scale, h / scale);
-            if (isShown()) postInvalidateDelayed(30);
+            if (isShown()) postInvalidateDelayed(45);
         } else if (mode == RACE && race != null) {
             float scale = Math.min(h / 268, w / 500);
             canvas.scale(scale, scale);
-            drawRace(canvas, w / scale, h / scale);
+            drawRace(canvas, w / scale, h / scale, raceHudTop / scale);
         } else {
             gradient(canvas, w, h, 0xff263559, 0xff151f39);
             float scale = Math.min(w / 430, h / 300);
@@ -179,7 +192,7 @@ final class SceneView extends View {
             outfit = floater.outfit;
             if (floater.vehicle == null) {
                 c.translate(0, 59);
-                drawPilot(c);
+                drawPilot(c, time + floater.phase);
             } else {
                 vehicle = floater.vehicle;
                 c.translate(0, 31);
@@ -196,11 +209,13 @@ final class SceneView extends View {
         c.restore();
         circle(c, center + 26, iconY - 22, 6, World.GOLD);
         centerText(c, "BRIQUES EN PISTE", center, h * 0.56f, 43, World.GOLD);
-        centerText(c, "Chargement…", center, h * 0.64f, 18, World.WHITE);
-        float fill = Math.min(1, (float) elapsed / loadingDuration);
+        centerText(c, "Appuie sur Prêt pour démarrer", center, h * 0.64f, 18, World.WHITE);
         float y = h * 0.69f;
-        fillRound(c, center - 135, y, center + 135, y + 7, 3.5f, 0xff304760);
-        fillRound(c, center - 135, y, center - 135 + 270 * fill, y + 7, 3.5f, World.TEAL);
+        for (int i = 0; i < 7; i++) {
+            float x = center - 63 + i * 21;
+            int opacity = (int) (90 + (1 + Math.cos(time * 3 - i * 0.72)) * 80);
+            fillRound(c, x - 5, y, x + 5, y + 4, 2, alpha(World.TEAL, opacity));
+        }
     }
 
     private void drawWorkshop(Canvas c, double phase) {
@@ -235,7 +250,7 @@ final class SceneView extends View {
         c.translate(215, 234 + hover);
         if (isPilot) {
             c.scale(1.42f, 1.42f);
-            drawPilot(c);
+            drawPilot(c, phase * 6);
         } else {
             c.scale(1.66f, 1.66f);
             if (wreck) c.rotate(-6);
@@ -295,11 +310,11 @@ final class SceneView extends View {
         c.restore();
     }
 
-    private void drawRace(Canvas c, float w, float h) {
+    private void drawRace(Canvas c, float w, float h, float hudTop) {
         double position = race.x + (race.finished ? 95 * (1 - Math.pow(1 - outroProgress, 2)) : 0);
         float lift = (float) race.airHeight();
         if (race.rolledOver) lift *= (1 - outroProgress) * (1 - outroProgress);
-        float bottom = h * 0.75f + (float) race.track.contactHeight(position) + Math.min(lift * 0.44f, 60);
+        float bottom = h * 0.72f + (float) race.track.contactHeight(position) + Math.min(lift * 0.44f, 60);
         float start = Math.max(0, (float) race.x - Math.min(w * 0.29f, 230f));
         scenery(c, w, h, start);
 
@@ -309,8 +324,10 @@ final class SceneView extends View {
         path.lineTo(w, ground(bottom, w + start));
         path.lineTo(w, h);
         path.close();
-        brush.setColor(race.track.groundColor);
+        brush.setShader(new LinearGradient(0, h * 0.47f, 0, h, race.track.groundColor,
+            mix(race.track.groundColor, INK, 0.55f), Shader.TileMode.CLAMP));
         c.drawPath(path, brush);
+        brush.setShader(null);
 
         for (int wx = (int) start / 12 * 12; wx < start + w + 12; wx += 12) {
             float x = wx - start;
@@ -320,6 +337,11 @@ final class SceneView extends View {
             if (wx % 36 == 0) {
                 box(c, x + 9, y + 13, x + 32, y + 18, 0xff5d6887);
                 box(c, x, y + 29, x + 19, y + 32, 0xff303950);
+                if (wx % 108 == 0) {
+                    fillRound(c, x + 7, y + 22, x + 29, y + 30, 2, 0xff27364c);
+                    circle(c, x + 11, y + 26, 1.7f, alpha(race.track.accent, 0xbf));
+                    circle(c, x + 17, y + 26, 1.3f, 0xffa4b4d2);
+                }
             }
         }
         for (int section = 1; section < 4; section++) {
@@ -367,30 +389,33 @@ final class SceneView extends View {
         int shadowAlpha = (int) Math.max(19, 110 - lift * 0.81);
         oval(c, x - 56, y - 3, x + 57, y + 7, alpha(INK, shadowAlpha));
         drawMotion(c, w, h, x, y - rise);
+        drawTrackParticles(c, x, y - rise, y);
         c.save();
         c.translate(x, y - rise);
         c.rotate((float) -race.track.angle(position));
         c.rotate(-pitch, pivot, 0);
-        drawCar(c, 0, 0, (float) position * 4, race.rolledOver ? 0 : 100, race.seconds + outroProgress);
+        double carTime = race.seconds + outroProgress;
+        if (carTime == 0 && !paused) carTime = (SystemClock.uptimeMillis() % 6000) / 1000.0;
+        drawCar(c, 0, 0, (float) position * 4, race.rolledOver ? 0 : 100, carTime);
         c.restore();
 
-        drawProgress(c, w);
-        if (race.isOver()) drawRaceOutro(c, w, h, x, y);
+        drawProgress(c, w, hudTop);
+        if (race.isOver()) drawRaceOutro(c, w, h, x, y, hudTop + 22);
         else if (countdown > 0) drawCountdown(c, w, h);
-        else drawTrickFeedback(c, w);
+        else drawTrickFeedback(c, w, hudTop + 20);
         if (paused) {
             box(c, 0, 0, w, h, 0xad101528);
             centerText(c, "Course en pause", w / 2, h / 2, 29, World.WHITE);
         }
     }
 
-    private void drawProgress(Canvas c, float w) {
+    private void drawProgress(Canvas c, float w, float y) {
         float fill = 18 + (w - 36) * (float) (race.x / race.track.length);
-        fillRound(c, 16, 12, w - 16, 26, 7, 0xd5121930);
-        fillRound(c, 19, 16, Math.max(21, fill), 22, 3, race.boost > 0 ? World.GOLD : race.track.accent);
+        fillRound(c, 16, y, w - 16, y + 10, 5, 0xd5121930);
+        fillRound(c, 19, y + 3, Math.max(21, fill), y + 7, 2, race.boost > 0 ? World.GOLD : race.track.accent);
         for (int i = 1; i < 4; i++) {
             float mark = 18 + (w - 36) * i / 4;
-            circle(c, mark, 19, 2.8f, mark <= fill ? World.WHITE : 0xff8292ad);
+            circle(c, mark, y + 5, 2.1f, mark <= fill ? World.WHITE : 0xff8292ad);
         }
     }
 
@@ -440,23 +465,56 @@ final class SceneView extends View {
         }
     }
 
-    private void drawTrickFeedback(Canvas c, float w) {
-        float progress = (float) (race.seconds - race.lastTrickTime);
-        if (progress < 1.72f) {
-            float x = w / 2;
-            float y = 55 - Math.min(progress * 12, 12);
-            fillRound(c, x - 118, y - 9, x + 118, y + 33, 11, 0xe8202a46);
-            String combo = race.streak > 1 ? "  ×" + race.streak : "";
-            centerText(c, "FIGURE" + combo + "  +" + race.lastTrickBonus, x, y + 10, 17, World.GOLD);
-            centerText(c, "TURBO", x, y + 25, 10, World.TEAL);
-        } else if (race.boost > 0) {
-            float x = w / 2;
-            fillRound(c, x - 30, 30, x + 30, 34, 2, 0xc2343b52);
-            fillRound(c, x - 30, 30, x - 30 + 60 * (float) race.boost / 2.65f, 34, 2, World.GOLD);
+    private void drawTrackParticles(Canvas c, float x, float vehicleY, float roadY) {
+        double dust = (race.seconds - race.lastLandingTime) * 2.6;
+        if (!race.airborne && dust >= 0 && dust < 1) {
+            for (int i = 0; i < 10; i++) {
+                float dx = (float) dust * (12 + i * 3);
+                float fromWheel = i % 2 == 0 ? -39 : 38;
+                float y = roadY - (float) dust * (7 + i % 5 * 4);
+                circle(c, x + fromWheel - dx, y, 2.5f + dx * 0.07f,
+                    alpha(race.track.accent, (int) (125 * (1 - dust))));
+            }
+        }
+        double spark = (race.seconds - race.lastCoinTime) * 3.7;
+        if (spark >= 0 && spark < 1) {
+            int glow = alpha(World.GOLD, (int) (232 * (1 - spark)));
+            for (int i = 0; i < 5; i++) {
+                double angle = i * 1.26;
+                float dx = (float) (Math.cos(angle) * (5 + spark * 23));
+                float dy = (float) (Math.sin(angle) * (5 + spark * 23));
+                line(c, x + 49 + dx, vehicleY - 43 + dy, x + 49 + dx * 1.22f, vehicleY - 43 + dy * 1.22f, 2, glow);
+            }
         }
     }
 
-    private void drawRaceOutro(Canvas c, float w, float h, float x, float y) {
+    private void drawTrickFeedback(Canvas c, float w, float top) {
+        float x = w / 2;
+        if (race.wheelDirection != 0) {
+            int color = race.wheelDirection > 0 ? World.BLUE : World.PURPLE;
+            fillRound(c, x - 96, top, x + 96, top + 39, 11, 0xe8202a46);
+            int tenth = (int) (race.wheelSeconds * 10);
+            String direction = race.wheelDirection > 0 ? "AVANT" : "ARRIÈRE";
+            String measure = direction + "  ·  " + (int) Math.abs(race.pitch) + "°  ·  "
+                + tenth / 10 + "," + tenth % 10 + " s";
+            centerText(c, measure, x, top + 15, 11, color);
+            centerText(c, "+" + race.wheelBonus() + " pièces", x, top + 32, 16, World.GOLD);
+        } else if (race.lastWheelTime > race.lastTrickTime && race.seconds - race.lastWheelTime < 1.6) {
+            fillRound(c, x - 101, top, x + 101, top + 34, 11, 0xe8202a46);
+            String direction = race.lastWheelDirection > 0 ? "Avant" : "Arrière";
+            centerText(c, direction + "  ·  +" + race.lastWheelBonus + " pièces", x, top + 22, 16, World.GOLD);
+        } else if (race.seconds - race.lastTrickTime < 1.72) {
+            fillRound(c, x - 109, top, x + 109, top + 42, 11, 0xe8202a46);
+            String combo = race.streak > 1 ? "  ×" + race.streak : "";
+            centerText(c, "FIGURE" + combo + "  +" + race.lastTrickBonus, x, top + 19, 17, World.GOLD);
+            centerText(c, "TURBO", x, top + 34, 10, World.TEAL);
+        } else if (race.boost > 0) {
+            fillRound(c, x - 30, top, x + 30, top + 4, 2, 0xc2343b52);
+            fillRound(c, x - 30, top, x - 30 + 60 * (float) race.boost / 2.65f, top + 4, 2, World.GOLD);
+        }
+    }
+
+    private void drawRaceOutro(Canvas c, float w, float h, float x, float y, float top) {
         if (race.finished) {
             int[] confetti = {World.GOLD, World.TEAL, World.PINK, World.PURPLE};
             for (int i = 0; i < 36; i++) {
@@ -473,8 +531,8 @@ final class SceneView extends View {
         }
         float mid = w / 2;
         int accent = race.finished ? World.TEAL : World.PINK;
-        fillRound(c, mid - 123, 32, mid + 123, 74, 12, 0xea121d31);
-        centerText(c, race.finished ? "ARRIVÉE !" : "RETOURNEMENT !", mid, 59, 23, accent);
+        fillRound(c, mid - 123, top, mid + 123, top + 42, 12, 0xea121d31);
+        centerText(c, race.finished ? "ARRIVÉE !" : "RETOURNEMENT !", mid, top + 27, 23, accent);
     }
 
     private float ground(float base, double x) {
@@ -613,20 +671,20 @@ final class SceneView extends View {
         c.drawPath(path, brush);
     }
 
-    private void drawPilot(Canvas c) {
+    private void drawPilot(Canvas c, double seconds) {
         int base = outfit.color;
         int shade = mix(base, INK, 0.37f);
         int trim = mix(base, World.WHITE, 0.43f);
         if (outfit.top == 3) {
-            polygon(c, shade, -19,-77, 20,-77, 39,-14, 14,-20, -35,-11);
-            line(c, 21, -64, 34, -18, 2, trim);
+            float flutter = (float) Math.sin(seconds * 3.14) * 7;
+            polygon(c, shade, -19,-77, 20,-77, 39+flutter,-14, 14,-20, -35+flutter,-11);
+            line(c, 21, -64, 34 + flutter, -18, 2, trim);
         }
         drawBoots(c, -21, shade, trim);
         drawBoots(c, 2, shade, trim);
-        fillRound(c, -30, -74, -18, -38, 6, shade);
-        fillRound(c, 18, -74, 30, -38, 6, shade);
-        circle(c, -23, -40, 6, SKIN);
-        circle(c, 23, -40, 6, SKIN);
+        float sway = (float) Math.sin(seconds * 2.09) * 8;
+        drawArm(c, -24, 8 + sway, shade, trim);
+        drawArm(c, 24, -8 + sway, shade, trim);
         fillRound(c, -20, -76, 20, -33, 6, base);
         box(c, -20, -41, 20, -36, shade);
         fillRound(c, -6, -42, 6, -35, 2, trim);
@@ -666,7 +724,21 @@ final class SceneView extends View {
                 line(c, 2, -57, 6, -57, 2.5f, World.WHITE);
                 break;
         }
-        drawHead(c, 0, -96, 1);
+        line(c, -16, -45, -9, -45, 1.5f, trim);
+        line(c, 9, -45, 16, -45, 1.5f, trim);
+        drawHead(c, 0, -96 + (float) Math.sin(seconds * 2.09) * 1.4f, 1, seconds, sway * 0.52f);
+    }
+
+    private void drawArm(Canvas c, float x, float angle, int shade, int trim) {
+        c.save();
+        c.translate(x, -70);
+        c.rotate(angle);
+        fillRound(c, -6, -4, 6, 32, 5, shade);
+        fillRound(c, -5, 19, 5, 23, 2, trim);
+        line(c, -3, 0, -3, 8, 1.3f, trim);
+        circle(c, 0, 31, 5.7f, SKIN);
+        line(c, 1, 29, 1, 33, 1, 0xc664483c);
+        c.restore();
     }
 
     private void drawBoots(Canvas c, float x, int shade, int trim) {
@@ -697,10 +769,12 @@ final class SceneView extends View {
         }
     }
 
-    private void drawHead(Canvas c, float x, float y, float scale) {
+    private void drawHead(Canvas c, float x, float y, float scale, double seconds, float lean) {
         c.save();
         c.translate(x, y);
+        c.rotate(lean);
         c.scale(scale, scale);
+        float blink = seconds % 3.8 > 3.62 ? 0.22f : 1;
         int color = outfit.color;
         int dark = mix(color, INK, 0.45f);
         int light = mix(color, World.WHITE, 0.54f);
@@ -711,8 +785,8 @@ final class SceneView extends View {
                 line(c, 15, 2, 25, 16, 4, color);
                 fillRound(c, -16, -8, 16, 5, 4, INK);
                 fillRound(c, -13, -6, 13, 2, 3, SKIN);
-                circle(c, -6, -2, 1.65f, INK);
-                circle(c, 6, -2, 1.65f, INK);
+                oval(c, -7.65f, -2 - blink * 1.65f, -4.35f, -2 + blink * 1.65f, INK);
+                oval(c, 4.35f, -2 - blink * 1.65f, 7.65f, -2 + blink * 1.65f, INK);
                 line(c, -11, 12, 11, 12, 2, dark);
                 break;
             case 3:
@@ -726,8 +800,8 @@ final class SceneView extends View {
                 circle(c, 0, -4, 20, light);
                 circle(c, 0, -3, 16, 0xff293a57);
                 fillRound(c, -9, -9, 9, 10, 4, SKIN);
-                circle(c, -4, -1, 1.6f, INK);
-                circle(c, 4, -1, 1.6f, INK);
+                oval(c, -5.6f, -1 - blink * 1.6f, -2.4f, -1 + blink * 1.6f, INK);
+                oval(c, 2.4f, -1 - blink * 1.6f, 5.6f, -1 + blink * 1.6f, INK);
                 line(c, -15, -7, -9, -14, 2.5f, World.WHITE);
                 box(c, -12, 13, 12, 19, color);
                 break;
@@ -743,8 +817,8 @@ final class SceneView extends View {
                 polygon(c, dark, -21,-10, -19,-23, -8,-18, 2,-25, 18,-19, 21,-10);
                 box(c, -21, -12, 21, -5, color);
                 line(c, 16, -8, 28, -2, 3.5f, color);
-                circle(c, -6, 0, 1.7f, INK);
-                circle(c, 6, 0, 1.7f, INK);
+                oval(c, -7.7f, -1.7f * blink, -4.3f, 1.7f * blink, INK);
+                oval(c, 4.3f, -1.7f * blink, 7.7f, 1.7f * blink, INK);
                 line(c, -4, 9, 4, 9, 1.8f, dark);
                 break;
             case 7:
@@ -754,8 +828,8 @@ final class SceneView extends View {
                 circle(c, -18, -27, 3.2f, World.GOLD);
                 circle(c, 11, -25, 2.4f, World.TEAL);
                 fillRound(c, -15, -9, 15, 3, 3, dark);
-                circle(c, -7, -3, 2.7f, World.TEAL);
-                circle(c, 7, -3, 2.7f, World.TEAL);
+                oval(c, -9.7f, -3 - 2.7f * blink, -4.3f, -3 + 2.7f * blink, World.TEAL);
+                oval(c, 4.3f, -3 - 2.7f * blink, 9.7f, -3 + 2.7f * blink, World.TEAL);
                 box(c, -8, 9, 8, 12, light);
                 break;
             case 8:
@@ -771,7 +845,9 @@ final class SceneView extends View {
                 fillRound(c, -19, 4, 19, 19, 7, dark);
                 fillRound(c, -16, -10, 16, 8, 5, INK);
                 fillRound(c, -12, -7, 12, 5, 3, World.TEAL);
-                line(c, -9, 1, -2, -4, 2, World.WHITE);
+                float reflection = (float) Math.sin(seconds * 3.2) * 4;
+                line(c, -6 + reflection, 1, 1 + reflection, -4, 2, World.WHITE);
+                line(c, 5 + reflection, -2, 8 + reflection, -4, 1.1f, 0xadffffff);
                 circle(c, 21, -1, 4, light);
                 break;
         }
@@ -789,12 +865,23 @@ final class SceneView extends View {
         World.Chassis chassis = World.CARS[vehicle.chassis];
         int body = chassis.body;
 
-        if (mode != RACE) oval(c, -64, -5, 65, 4, 0x58101528);
-        fillRound(c, -55, -23, 54, -13, 4, 0xff25314a);
-        for (int mount = -40; mount <= 40; mount += 80) {
-            line(c, mount, -33, mount + 3, wheelY, 5, 0xff8192ad);
-            for (int i = 0; i < 3; i++) box(c, mount - 4, -29 + 4 * i, mount + 5, -27 + 4 * i, World.GOLD);
+        boolean racing = mode == RACE;
+        if (!racing) oval(c, -64, -5, 65, 4, 0x58101528);
+        double landingAge = racing ? race.seconds - race.lastLandingTime : 10;
+        float suspension = integrity == 0 ? 0 : (float) Math.sin(seconds * (racing ? 37 : 8)) * (driving ? 1.16f : 0.48f);
+        if (landingAge >= 0 && landingAge < 0.6) {
+            suspension += (float) (Math.sin(landingAge * 26) * Math.exp(-landingAge * 6)) * 7.5f;
         }
+        for (int mount = -40; mount <= 40; mount += 80) {
+            line(c, mount, -33 + suspension, mount + 3, wheelY, 5, 0xff8192ad);
+            for (int i = 0; i < 3; i++) {
+                float ySpring = -29 + suspension * (3 - i) / 3 + 4 * i;
+                box(c, mount - 4, ySpring, mount + 5, ySpring + 2, World.GOLD);
+            }
+        }
+        c.save();
+        c.translate(0, suspension);
+        fillRound(c, -55, -23, 54, -13, 4, 0xff25314a);
         polygon(c, shadow, CHASSIS_SILHOUETTES[body]);
         c.save();
         path.reset();
@@ -833,15 +920,28 @@ final class SceneView extends View {
         for (int i = -10; i <= 30; i += 10) box(c, i, -45, i + 5, -42, bright);
 
         line(c, -10, -38, -15, -52, 4, 0xff8b9bb9);
-        drawHead(c, 3, -50, 0.55f);
+        fillRound(c, -6, -51, 11, -40, 3, outfit.color);
+        float driverLean = (float) Math.sin(seconds * 5) * 2.8f;
+        if (racing) driverLean += (float) (-race.pitch * 0.21 + (braking ? 8 : driving ? -4 : 0));
+        drawHead(c, 3 + driverLean * 0.14f, -50, 0.55f, seconds, driverLean);
+        line(c, 9, -43, 16, -46 + driverLean * 0.11f, 2.3f, outfit.color);
+        circle(c, 16, -46 + driverLean * 0.11f, 1.7f, SKIN);
         polygon(c, 0xff5d92ad, 19,-43, 25,-55, 37,-52, 34,-43);
         line(c, 25, -54, 34, -51, 2, 0xffc1edf9);
         fillRound(c, 52, -31, 65, -24, 2.3f, 0xffedf5ff);
         box(c, 56, -28, 64, -26, World.GOLD);
-        fillRound(c, -65, -31, -57, -26, 2, World.PINK);
+        if (braking && integrity != 0) oval(c, -72, -35, -53, -24, 0xaaff557b);
+        fillRound(c, -65, -31, -57, -26, 2, braking ? 0xffff5977 : World.PINK);
+        if (driving && integrity != 0) {
+            float pulse = (float) (0.5 + 0.5 * Math.sin(seconds * 47));
+            oval(c, 59, -35, 75 + pulse * 4, -22, 0x67ffe0a2);
+            polygon(c, 0x43fce8af, 65,-29, 95+12*pulse,-23, 65,-25);
+        }
         fillRound(c, 55, -23, 68, -19, 2, 0xff687c97);
         fillRound(c, -65, -22, -54, -18, 2, 0xff687c97);
         drawTrim(c, chassis.trim, bright);
+        for (int i = 0; i < 3; i++) circle(c, 49 + i * 4, -30 + i * 1.2f, 0.8f, bright);
+        c.restore();
         wheel(c, -39, wheelY, rotation, radius);
         wheel(c, 40, wheelY, rotation, radius);
         if (integrity < 100) drawDamage(c, integrity, seconds);

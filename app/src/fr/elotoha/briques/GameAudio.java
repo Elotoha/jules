@@ -7,7 +7,7 @@ import android.media.MediaPlayer;
 import android.media.SoundPool;
 
 final class GameAudio {
-    enum Cue { PILOT, CAR, TRACK, START, WIN, ROLLOVER, COIN, JUMP, LANDING, TRICK }
+    enum Cue { PILOT, CAR, TRACK, START, WIN, ROLLOVER, JUMP, LANDING, TRICK, IGNITION }
 
     private final SoundPool pool;
     private final MediaPlayer intro;
@@ -21,11 +21,14 @@ final class GameAudio {
         AudioAttributes attributes = new AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build();
         intro = MediaPlayer.create(context, R.raw.space_intro, attributes, AudioManager.AUDIO_SESSION_ID_GENERATE);
-        if (intro != null) intro.setVolume(0.65f, 0.65f);
+        if (intro != null) {
+            intro.setVolume(0.65f, 0.65f);
+            intro.setLooping(true);
+        }
         pool = new SoundPool.Builder().setMaxStreams(4).setAudioAttributes(attributes).build();
         int[] resources = {R.raw.pilot_selected, R.raw.car_selected, R.raw.track_selected,
-            R.raw.race_start, R.raw.race_win, R.raw.race_rollover, R.raw.race_coin,
-            R.raw.race_jump, R.raw.race_landing, R.raw.race_trick};
+            R.raw.race_start, R.raw.race_win, R.raw.race_rollover,
+            R.raw.race_jump, R.raw.race_landing, R.raw.race_trick, R.raw.car_ignition};
         effects = new int[resources.length];
         for (int i = 0; i < resources.length; i++) effects[i] = pool.load(context, resources[i], 1);
         engine = pool.load(context, R.raw.race_engine, 1);

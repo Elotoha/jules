@@ -11,9 +11,10 @@ public final class WorldTest {
         assertRollover(false);
         assertPurchases();
         assertTricks();
+        assertWheelFigures();
         assertMedals();
         int combinations = assertCompletable();
-        System.out.printf("OK — commandes, sauts, figures, turbo, médailles, pièces et %d combinaisons véhicule/niveau.%n", combinations);
+        System.out.printf("OK — commandes, levées avant/arrière, sauts, turbo, médailles, pièces et %d combinaisons véhicule/niveau.%n", combinations);
     }
 
     private static void assertControls() {
@@ -112,6 +113,49 @@ public final class WorldTest {
         }
         check(straight.finished && styled.finished && styled.seconds < straight.seconds && styled.tricks > 0,
             "Une course avec des figures peut améliorer le chrono.");
+    }
+
+    private static void assertWheelFigures() {
+        World.Race front = driveWheelFigure(true, 0.55);
+        World.Race rear = driveWheelFigure(false, 0.55);
+        World.Race higher = driveWheelFigure(true, 0.74);
+        check(front.lastWheelDirection == 1 && rear.lastWheelDirection == -1, "Les deux essieux rapportent des pièces.");
+        check(higher.wheelCoins > front.wheelCoins, "Une levée plus haute rapportera davantage.");
+        check(front.collected() == front.coins + front.wheelCoins, "Le bonus rejoint les pièces ramassées.");
+        int originalCoins = front.wheelCoins;
+        for (int i = 0; i < 160 && !front.isOver(); i++) front.step(STEP, true, false, true, false);
+        check(front.rolledOver && front.wheelCoins == originalCoins, "Le retournement conserve les levées déjà validées.");
+        check(front.reward() == front.coins + originalCoins, "La tentative interrompue ne crée aucun doublon.");
+
+        World.Race score = create(0, 0, 0, 0);
+        score.wheelSeconds = 0.5;
+        score.wheelPeak = 35;
+        score.wheelHeightIntegral = 13;
+        int original = score.wheelBonus();
+        score.wheelSeconds = 0.9;
+        check(score.wheelBonus() > original, "La durée seule augmente le gain.");
+        score.wheelSeconds = 0.5;
+        score.wheelPeak = 54;
+        check(score.wheelBonus() > original, "Une hauteur de pointe supérieure augmente le gain.");
+
+        World.Race still = create(0, 0, 0, 0);
+        for (int i = 0; i < 38; i++) still.step(STEP, false, false, true, false);
+        for (int i = 0; i < 80; i++) still.step(STEP, false, false, false, false);
+        check(still.wheelCoins == 0 && !still.isOver(), "Une levée à l’arrêt ne crédite pas de bonus.");
+    }
+
+    private static World.Race driveWheelFigure(boolean front, double duration) {
+        World.Race race = create(0, 0, 0, 0);
+        race.speed = 80;
+        for (int i = 0; i < Math.round(duration / STEP); i++) {
+            race.step(STEP, true, false, front, !front);
+        }
+        check(race.wheelDirection != 0 && race.wheelCoins == 0, "Le compteur évolue avant la validation.");
+        for (int i = 0; i < 105 && race.wheelFigures == 0 && !race.isOver(); i++) {
+            race.step(STEP, true, false, false, false);
+        }
+        check(race.wheelFigures == 1 && race.wheelCoins > 0, "Reposer les roues valide un seul bonus.");
+        return race;
     }
 
     private static void assertMedals() {

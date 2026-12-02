@@ -57,6 +57,24 @@ def engine(t):
             + 0.035 * sin(2 * pi * 521 * t)) * (0.86 + 0.13 * sin(2 * pi * 11 * t))
 
 
+def ignition(t):
+    crank = 0
+    if t < 0.39:
+        envelope = min(1, t / 0.025) * min(1, (0.39 - t) / 0.08)
+        pulse = 0.55 + 0.45 * sin(2 * pi * 13 * t)
+        crank = envelope * pulse * (0.38 * sin(2 * pi * (46 * t + 28 * t * t))
+                                    + 0.16 * sin(2 * pi * 293 * t)
+                                    + 0.075 * sin(2 * pi * 697 * t))
+    rev = 0
+    if t >= 0.30:
+        u = t - 0.30
+        phase = 2 * pi * (62 * u + 91 * u * u - 31 * u ** 3)
+        envelope = min(1, u / 0.09) * max(0, min(1, (1.13 - u) / 0.47))
+        rev = envelope * (0.34 * sin(phase) + 0.24 * sin(2 * phase)
+                          + 0.11 * sin(3 * phase) + 0.057 * sin(5 * phase))
+    return crank + rev
+
+
 if __name__ == "__main__":
     OUTPUT.mkdir(parents=True, exist_ok=True)
     write("space_intro", 4, launch)
@@ -66,8 +84,8 @@ if __name__ == "__main__":
     chime("race_start", (294, 294, 440), 0.09, 0.20)
     chime("race_win", (392, 523.25, 659.25, 783.99, 1046.5), 0.11, 0.33)
     write("race_rollover", 0.72, tip)
-    chime("race_coin", (784, 1174.66), 0.036, 0.11)
     chime("race_jump", (220, 329.63, 523.25), 0.038, 0.15)
     chime("race_landing", (164.81, 246.94), 0.034, 0.13)
     chime("race_trick", (392, 659.25, 880, 1318.51), 0.052, 0.23)
     write("race_engine", 1, engine)
+    write("car_ignition", 1.43, ignition)

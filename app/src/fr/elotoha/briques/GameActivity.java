@@ -8,8 +8,11 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.media.AudioManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.text.TextUtils;
+import android.view.DisplayCutout;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
@@ -29,7 +32,7 @@ public final class GameActivity extends Activity {
     static final int TEXT = 0xfff6f7ff;
     static final int MUTED = 0xffbdc7e1;
     private static final int PILOT = 0, GARAGE = 1, MAP = 2, RACE = 3, FINISH = 4, LOADING = 5;
-    private static final long INTRO_MS = 4000, OUTRO_MS = 1750, COUNTDOWN_MS = 2400;
+    private static final long OUTRO_MS = 1750, COUNTDOWN_MS = 2400;
     private static final double STEP = 1.0 / 120;
     private enum Drive { FRONT, REAR, BRAKE, THROTTLE }
     private static final String[] COLOR_NAMES = {"Origine", "Menthe", "Or", "Rose", "Bleu", "Prune", "Citron", "Blanc"};
@@ -59,12 +62,11 @@ public final class GameActivity extends Activity {
     private final boolean[] held = new boolean[Drive.values().length];
     private final long[] pulseUntil = new long[Drive.values().length];
     private final Button[] driveButtons = new Button[Drive.values().length];
-    private boolean paused, foreground, tickScheduled, nextLevelUnlocked;
-    private long lastFrame, introStart, raceEnd, readyAt, countdownPausedAt, nextEngineUpdate;
+    private boolean paused, foreground, tickScheduled, nextLevelUnlocked, introVisible;
+    private long lastFrame, raceEnd, readyAt, countdownPausedAt, nextEngineUpdate;
     private double raceStepRemainder;
     private World.Medal raceMedal;
     private int medalPrize;
-    private final Runnable introComplete = this::finishIntro;
     private GameAudio audio;
     private World.Race race;
     private LinearLayout root, header;
@@ -127,9 +129,23 @@ public final class GameActivity extends Activity {
     }
 
     private void hideBars() {
-        getWindow().getDecorView().setSystemUiVisibility(
-            View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-            | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        boolean edgeToEdge = screen == RACE || screen == LOADING;
+        int flags = View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+            | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+        if (edgeToEdge) {
+            flags |= View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+        }
+        getWindow().getDecorView().setSystemUiVisibility(flags);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            WindowManager.LayoutParams window = getWindow().getAttributes();
+            int cutout = edgeToEdge ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
+            if (window.layoutInDisplayCutoutMode != cutout) {
+                window.layoutInDisplayCutoutMode = cutout;
+                getWindow().setAttributes(window);
+            }
+        }
     }
 
     @Override public void onWindowFocusChanged(boolean focused) {
@@ -142,22 +158,18 @@ public final class GameActivity extends Activity {
         super.onResume();
         foreground = true;
         lastFrame = 0;
-        if (screen == LOADING && introStart != 0) resumeIntro();
+        if (screen == LOADING && introVisible) audio.playIntro();
         scheduleFrame();
     }
 
     @Override protected void onPause() {
         foreground = false;
-        if (screen == LOADING) {
-            root.removeCallbacks(introComplete);
-            audio.pauseIntro();
-        }
+        if (screen == LOADING) audio.pauseIntro();
         if (screen == RACE && !race.isOver()) setPaused(true);
         super.onPause();
     }
 
     @Override protected void onDestroy() {
-        root.removeCallbacks(introComplete);
         cancelFrame();
         audio.release();
         super.onDestroy();
@@ -165,40 +177,44 @@ public final class GameActivity extends Activity {
 
     private void showLoading() {
         screen = LOADING;
+        hideBars();
         root = column();
         root.setBackgroundColor(BACKGROUND);
         FrameLayout content = new FrameLayout(this);
         scene = new SceneView(this);
-        scene.loadInSpace(INTRO_MS, this::startIntro);
+        scene.loadInSpace(() -> {
+            if (screen != LOADING) return;
+            introVisible = true;
+            if (foreground) audio.playIntro();
+        });
         content.addView(scene, new FrameLayout.LayoutParams(-1, -1));
-        Button skip = button("Passer", PANEL, TEXT, this::finishIntro);
-        FrameLayout.LayoutParams skipPosition = new FrameLayout.LayoutParams(dp(84), dp(44), Gravity.RIGHT | Gravity.BOTTOM);
-        skipPosition.rightMargin = skipPosition.bottomMargin = dp(18);
-        content.addView(skip, skipPosition);
+        Button ready = button("Prêt", World.GOLD, BACKGROUND, this::finishIntro);
+        ready.setTextSize(20);
+        FrameLayout.LayoutParams readyPosition = new FrameLayout.LayoutParams(dp(160), dp(54),
+            Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
+        readyPosition.bottomMargin = dp(26);
+        content.addView(ready, readyPosition);
+        content.setOnApplyWindowInsetsListener((view, insets) -> {
+            int bottom = insets.getSystemWindowInsetBottom();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && insets.getDisplayCutout() != null) {
+                bottom = Math.max(bottom, insets.getDisplayCutout().getSafeInsetBottom());
+            }
+            int margin = dp(26) + bottom;
+            if (readyPosition.bottomMargin != margin) {
+                readyPosition.bottomMargin = margin;
+                ready.setLayoutParams(readyPosition);
+            }
+            return insets;
+        });
         root.addView(content, new LinearLayout.LayoutParams(-1, -1));
         setContentView(root);
-    }
-
-    private void startIntro() {
-        if (screen != LOADING) return;
-        introStart = SystemClock.uptimeMillis();
-        if (foreground) resumeIntro();
-    }
-
-    private void resumeIntro() {
-        long remaining = introStart + INTRO_MS - SystemClock.uptimeMillis();
-        if (remaining <= 0) {
-            finishIntro();
-        } else {
-            audio.playIntro();
-            root.postDelayed(introComplete, remaining);
-        }
+        content.requestApplyInsets();
     }
 
     private void finishIntro() {
         if (screen != LOADING) return;
-        root.removeCallbacks(introComplete);
         audio.pauseIntro();
+        audio.play(GameAudio.Cue.IGNITION);
         showPilot();
         root.setAlpha(0.35f);
         root.animate().alpha(1).setDuration(280).start();
@@ -206,7 +222,7 @@ public final class GameActivity extends Activity {
 
     @Override public void onBackPressed() {
         if (screen == LOADING) {
-            finishIntro();
+            finish();
         } else if (screen == RACE) {
             if (race.isOver()) {
                 showRaceResult();
@@ -236,6 +252,7 @@ public final class GameActivity extends Activity {
         cancelFrame();
         audio.stopEngine();
         screen = current;
+        hideBars();
         root = column();
         root.setBackgroundColor(BACKGROUND);
         root.setPadding(dp(16), dp(10), dp(16), dp(10));
@@ -564,6 +581,7 @@ public final class GameActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Réussir un saut")
             .setMessage("Prends de l’élan sur les tremplins bleus. Une fois en l’air, incline le véhicule avec un bouton de gauche, puis relâche avant de toucher la piste.\n\n"
                 + "Une figure suivie d’un atterrissage droit rapporte des pièces et un turbo. Garde Accélérer enfoncé pour en profiter.\n\n"
+                + "Au sol, lève les roues avant ou arrière en roulant. Plus elles montent et plus tu tiens longtemps, plus le bonus est grand. Repose les roues pour le valider.\n\n"
                 + "Les médailles récompensent le chrono à l’arrivée. Chaque nouvelle médaille ajoute des pièces.")
             .setPositiveButton("Jouer", null).show();
     }
@@ -580,19 +598,44 @@ public final class GameActivity extends Activity {
         raceMedal = World.Medal.NONE;
         medalPrize = 0;
         nextLevelUnlocked = false;
-        makeScreen(RACE, levelName(track), "");
-        raceProgress = label("", 14, World.GOLD, true);
-        header.addView(raceProgress);
-        pauseButton = button("Pause", PANEL, TEXT, () -> setPaused(!paused));
-        LinearLayout.LayoutParams pauseParams = new LinearLayout.LayoutParams(dp(86), dp(40));
-        pauseParams.leftMargin = dp(9);
-        header.addView(pauseButton, pauseParams);
+        cancelFrame();
+        audio.stopEngine();
+        screen = RACE;
+        hideBars();
+        root = column();
+        root.setBackgroundColor(BACKGROUND);
+        FrameLayout course = new FrameLayout(this);
+        course.setMotionEventSplittingEnabled(true);
+        root.addView(course, new LinearLayout.LayoutParams(-1, -1));
+
         scene = new SceneView(this);
         updatePreview(SceneView.RACE);
         scene.setRace(race);
-        root.addView(scene, new LinearLayout.LayoutParams(-1, 0, 1));
+        scene.setRaceHudTop(dp(55));
+        course.addView(scene, new FrameLayout.LayoutParams(-1, -1));
+
+        LinearLayout raceHeader = row();
+        raceHeader.setGravity(Gravity.CENTER_VERTICAL);
+        TextView level = racePill(levelName(track), TEXT);
+        level.setSingleLine(true);
+        level.setEllipsize(TextUtils.TruncateAt.END);
+        level.setMaxWidth(dp(Math.max(100, getResources().getConfiguration().screenWidthDp / 2)));
+        raceHeader.addView(level, new LinearLayout.LayoutParams(-2, dp(36)));
+        raceHeader.addView(new View(this), new LinearLayout.LayoutParams(0, 0, 1));
+        raceProgress = racePill("", World.GOLD);
+        raceHeader.addView(raceProgress, new LinearLayout.LayoutParams(-2, dp(36)));
+        pauseButton = button("Ⅱ", 0xee283555, TEXT, () -> setPaused(!paused));
+        makeCircular(pauseButton, 0xee283555);
+        pauseButton.setTextSize(18);
+        LinearLayout.LayoutParams pausePosition = new LinearLayout.LayoutParams(dp(42), dp(42));
+        pausePosition.leftMargin = dp(8);
+        raceHeader.addView(pauseButton, pausePosition);
+        course.addView(raceHeader, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
+
         LinearLayout instruments = column();
         instruments.setGravity(Gravity.CENTER);
+        instruments.setPadding(dp(6), dp(5), dp(6), dp(5));
+        instruments.setBackground(background(0xd51b2844, 14));
         raceSpeed = label("", 13, World.TEAL, true);
         raceSpeed.setGravity(Gravity.CENTER);
         instruments.addView(raceSpeed);
@@ -603,30 +646,69 @@ public final class GameActivity extends Activity {
         LinearLayout controls = row();
         controls.setMotionEventSplittingEnabled(true);
         controls.setGravity(Gravity.CENTER_VERTICAL);
-        root.addView(controls, new LinearLayout.LayoutParams(-1, dp(58)));
+        int width = getResources().getConfiguration().screenWidthDp;
+        int diameter = dp(Math.max(53, Math.min(74, width / 8)));
         controls.addView(controlPair(
-            driveButton("Lever l’avant", 0xff9fbeff, Drive.FRONT),
-            driveButton("Lever l’arrière", 0xffb4a3ff, Drive.REAR)), new LinearLayout.LayoutParams(0, -1, 1.65f));
-        controls.addView(instruments, new LinearLayout.LayoutParams(0, -1, 1));
+            driveButton("↑\nAvant", "Lever les roues avant", 0xf49fbeff, Drive.FRONT),
+            driveButton("↑\nArrière", "Lever les roues arrière", 0xf4b4a3ff, Drive.REAR), diameter));
+        LinearLayout.LayoutParams instrumentsPosition = new LinearLayout.LayoutParams(0, -2, 1);
+        instrumentsPosition.leftMargin = instrumentsPosition.rightMargin = dp(9);
+        controls.addView(instruments, instrumentsPosition);
         controls.addView(controlPair(
-            driveButton("Freiner", 0xfff3a5bb, Drive.BRAKE),
-            driveButton("Accélérer", World.GOLD, Drive.THROTTLE)), new LinearLayout.LayoutParams(0, -1, 1.65f));
+            driveButton("■\nFreiner", "Freiner", 0xf4f3a5bb, Drive.BRAKE),
+            driveButton("▶\nAccélérer", "Accélérer", 0xf4ffd365, Drive.THROTTLE), diameter));
+        course.addView(controls, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+
+        SceneView raceScene = scene;
+        course.setOnApplyWindowInsetsListener((view, insets) -> {
+            int left = insets.getSystemWindowInsetLeft(), right = insets.getSystemWindowInsetRight();
+            int top = insets.getSystemWindowInsetTop(), bottom = insets.getSystemWindowInsetBottom();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                DisplayCutout cutout = insets.getDisplayCutout();
+                if (cutout != null) {
+                    left = Math.max(left, cutout.getSafeInsetLeft());
+                    right = Math.max(right, cutout.getSafeInsetRight());
+                    top = Math.max(top, cutout.getSafeInsetTop());
+                    bottom = Math.max(bottom, cutout.getSafeInsetBottom());
+                }
+            }
+            raceHeader.setPadding(left + dp(14), top + dp(8), right + dp(14), 0);
+            controls.setPadding(left + dp(12), 0, right + dp(12), bottom + dp(12));
+            raceScene.setRaceHudTop(top + dp(55));
+            return insets;
+        });
+        setContentView(root);
+        course.requestApplyInsets();
         scene.setCountdown(3);
         setPaused(false);
     }
 
-    private LinearLayout controlPair(Button first, Button second) {
+    private TextView racePill(String value, int color) {
+        TextView pill = label(value, 13, color, true);
+        pill.setPadding(dp(12), 0, dp(12), 0);
+        pill.setBackground(background(0xe11b2844, 14));
+        return pill;
+    }
+
+    private LinearLayout controlPair(Button first, Button second, int diameter) {
         LinearLayout pair = row();
         pair.setMotionEventSplittingEnabled(true);
-        pair.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams left = new LinearLayout.LayoutParams(0, dp(53), 1);
-        left.rightMargin = dp(5);
+        LinearLayout.LayoutParams left = new LinearLayout.LayoutParams(diameter, diameter);
+        left.rightMargin = dp(7);
         pair.addView(first, left);
-        pair.addView(second, new LinearLayout.LayoutParams(0, dp(53), 1));
+        pair.addView(second, new LinearLayout.LayoutParams(diameter, diameter));
         return pair;
     }
 
-    private Button driveButton(String title, int tint, Drive drive) {
+    private void makeCircular(Button button, int tint) {
+        GradientDrawable disk = background(tint, 0);
+        disk.setShape(GradientDrawable.OVAL);
+        disk.setStroke(dp(2), 0xaaffffff);
+        button.setPadding(0, 0, 0, 0);
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x55ffffff), disk, null));
+    }
+
+    private Button driveButton(String title, String description, int tint, Drive drive) {
         int index = drive.ordinal();
         Button control = button(title, tint, BACKGROUND, () -> {
             if (!paused && !race.isOver()) {
@@ -634,6 +716,9 @@ public final class GameActivity extends Activity {
                 pulseUntil[index] = SystemClock.uptimeMillis() + duration;
             }
         });
+        control.setTextSize(12);
+        control.setContentDescription(description);
+        makeCircular(control, tint);
         control.setOnTouchListener((view, event) -> {
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
@@ -680,7 +765,9 @@ public final class GameActivity extends Activity {
         lastFrame = 0;
         raceStepRemainder = 0;
         if (screen == RACE) {
-            pauseButton.setText(value ? "Reprendre" : "Pause");
+            pauseButton.setText(value ? "▶" : "Ⅱ");
+            pauseButton.setContentDescription(value ? "Reprendre" : "Pause");
+            scene.setDriving(false, false);
             scene.setPaused(value);
             updateRaceHud();
             scheduleFrame();
@@ -734,7 +821,8 @@ public final class GameActivity extends Activity {
         int jumps = race.jumps;
         int tricks = race.tricks;
         int landings = race.cleanLandings;
-        int coins = race.coins;
+        int wheelFigures = race.wheelFigures;
+        scene.setDriving(gas && !brake, brake);
         if (lastFrame != 0 && (race.seconds > 0 || gas || front || rear)) {
             raceStepRemainder += Math.min(0.13, (now - lastFrame) / 1000.0);
             while (raceStepRemainder >= STEP && !race.isOver()) {
@@ -750,7 +838,7 @@ public final class GameActivity extends Activity {
                 scene.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             } else if (race.jumps > jumps) audio.play(GameAudio.Cue.JUMP);
             else if (race.cleanLandings > landings) audio.play(GameAudio.Cue.LANDING);
-            else if (race.coins > coins) audio.play(GameAudio.Cue.COIN);
+            if (race.wheelFigures > wheelFigures) scene.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             if (now >= nextEngineUpdate) {
                 audio.updateEngine(race.speed, gas && !brake, race.airborne);
                 nextEngineUpdate = now + 90;
@@ -769,6 +857,7 @@ public final class GameActivity extends Activity {
         else if (paused) status = "En pause";
         else if (readyAt != 0) status = "Prêt au départ";
         else if (Math.abs(race.pitch) > 51) status = "Relâche la levée !";
+        else if (race.wheelDirection != 0) status = "Levée  +" + race.wheelBonus();
         else if (race.boost > 0) status = "Turbo  ·  " + time(race.seconds);
         else if (race.airborne) status = "En l’air  ·  " + time(race.seconds);
         else if (race.seconds == 0) status = "Maintiens Accélérer";
@@ -814,6 +903,7 @@ public final class GameActivity extends Activity {
             makeScreen(FINISH, levelName(track), wallet());
             LinearLayout menu = workshop("Véhicule retourné", "La course est terminée.", SceneView.WRECK);
             addText(menu, "+" + race.collected() + " pièces conservées", 19, World.GOLD);
+            if (race.wheelCoins > 0) addText(menu, "Dont " + race.wheelCoins + " de levées", 15, World.TEAL);
             addText(menu, "Relâche les boutons de levée pour remettre les roues au sol.", 14, TEXT);
             footer("‹  Niveaux", this::showMap, "Réessayer  ›", this::startRace);
             return;
@@ -822,10 +912,10 @@ public final class GameActivity extends Activity {
         LinearLayout menu = workshop("Niveau terminé !", levelName(track) + "  ·  " + time(race.seconds), SceneView.CAR);
         scene.setMedal(raceMedal);
         addText(menu, "Médaille " + raceMedal.label + "   ·   +" + (race.reward() + medalPrize) + " pièces", 19, raceMedal.color);
-        addText(menu, race.coins + " ramassées   ·   " + race.stuntCoins + " de figures   ·   " + race.bonus() + " d’arrivée",
-            13, MUTED);
+        addText(menu, race.coins + " ramassées   ·   " + race.wheelCoins + " de levées   ·   "
+            + race.stuntCoins + " de sauts   ·   " + race.bonus() + " d’arrivée", 13, MUTED);
         if (medalPrize > 0) addText(menu, "Nouvelle médaille  +" + medalPrize + " pièces", 14, World.TEAL);
-        addText(menu, race.tricks + " figure(s)   ·   " + race.cleanLandings + " atterrissage(s) propre(s)", 13, TEXT);
+        addText(menu, race.wheelFigures + " levée(s) validée(s)   ·   " + race.tricks + " figure(s) en l’air", 13, TEXT);
         if (nextLevelUnlocked) addText(menu, "Débloqué : " + World.TRACKS[track + 1].name, 15, World.TEAL);
         option(optionRow(menu), "Rejouer ce niveau", false, this::startRace);
         if (track + 1 < World.TRACKS.length) {

@@ -273,6 +273,17 @@ final class World {
         double flightSeconds;
         double boost;
         double lastTrickTime = -10;
+        double lastLandingTime = -10;
+        double lastCoinTime = -10;
+        double lastWheelTime = -10;
+        double wheelSeconds;
+        double wheelHeightIntegral;
+        double wheelPeak;
+        int wheelDirection;
+        int lastWheelDirection;
+        int lastWheelBonus;
+        int wheelCoins;
+        int wheelFigures;
         int coins;
         int nextCoin;
         int nextRamp;
@@ -305,10 +316,13 @@ final class World {
             while (nextCoin < track.coins.length && track.coins[nextCoin] <= x + 20) {
                 nextCoin++;
                 coins++;
+                lastCoinTime = seconds;
             }
             rolledOver = Math.abs(pitch) >= ROLLOVER_ANGLE;
             if (rolledOver) speed = 0;
             finished = !rolledOver && x >= track.length;
+            int request = liftFront == liftRear ? 0 : liftFront ? 1 : -1;
+            updateWheelFigure(dt, request);
         }
 
         private void updateSpeed(double dt, boolean throttle, boolean brake) {
@@ -367,6 +381,7 @@ final class World {
 
         private void land() {
             airborne = false;
+            lastLandingTime = seconds;
             double angle = Math.abs(pitch);
             if (angle > 60 + vehicle.armor * 0.9) {
                 pitch = Math.copySign(ROLLOVER_ANGLE, pitch);
@@ -388,13 +403,51 @@ final class World {
             }
         }
 
+        private void updateWheelFigure(double dt, int request) {
+            if (rolledOver) {
+                resetWheelFigure();
+                return;
+            }
+            if (wheelDirection != 0 && (airborne || finished || pitch * wheelDirection < 9)) {
+                if (!airborne && wheelSeconds >= 0.23) {
+                    lastWheelBonus = wheelBonus();
+                    lastWheelTime = seconds;
+                    lastWheelDirection = wheelDirection;
+                    wheelCoins += lastWheelBonus;
+                    wheelFigures++;
+                }
+                resetWheelFigure();
+            }
+            if (finished || airborne || speed < 35) return;
+            if (wheelDirection == 0 && request != 0 && pitch * request >= 12) {
+                wheelDirection = request;
+            }
+            if (wheelDirection == 0) return;
+            // Relative wheel elevation follows the axle spacing and the vehicle's pitch.
+            double elevation = 79 * Math.sin(Math.toRadians(Math.abs(pitch)));
+            wheelSeconds += dt;
+            wheelPeak = Math.max(wheelPeak, elevation);
+            wheelHeightIntegral += elevation * dt;
+        }
+
+        private void resetWheelFigure() {
+            wheelDirection = 0;
+            wheelSeconds = 0;
+            wheelHeightIntegral = 0;
+            wheelPeak = 0;
+        }
+
+        int wheelBonus() {
+            return (int) Math.round(wheelSeconds * 5 + wheelHeightIntegral * 0.21 + wheelPeak * 0.16);
+        }
+
         double airHeight() { return airborne ? Math.max(0, altitude - track.contactHeight(x)) : 0; }
 
         boolean isOver() { return finished || rolledOver; }
 
         int bonus() { return finished ? 18 : 0; }
 
-        int collected() { return coins + stuntCoins; }
+        int collected() { return coins + stuntCoins + wheelCoins; }
 
         int reward() { return collected() + bonus(); }
     }
