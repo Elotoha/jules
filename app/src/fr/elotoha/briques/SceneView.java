@@ -12,8 +12,10 @@ import android.graphics.Typeface;
 import android.os.SystemClock;
 import android.view.View;
 
+import java.util.Random;
+
 final class SceneView extends View {
-    static final int PILOT = 0, CAR = 1, MAP = 2, RACE = 3, WRECK = 4;
+    static final int PILOT = 0, CAR = 1, MAP = 2, RACE = 3, WRECK = 4, LOADING = 5;
     private static final int INK = 0xff101528;
     private static final int STEEL = 0xff39476a;
     private static final int SKIN = 0xffffce9e;
@@ -33,6 +35,29 @@ final class SceneView extends View {
         {-66,-21, -58,-35, -34,-42, -4,-48, 23,-44, 42,-32, 63,-32, 67,-22, 55,-13, -58,-12}
     };
 
+    private static final class Drifter {
+        final World.Outfit outfit;
+        final World.Vehicle vehicle;
+        final float x, y, size, phase, speed, sway, spin;
+
+        Drifter(Random random, float x, float y, int pilot, int chassis) {
+            outfit = new World.Outfit(pilot, 0, 0, 0, 0);
+            vehicle = chassis < 0 ? null : new World.Vehicle(chassis, chassis % World.WHEELS.length, 0, 0);
+            this.x = x;
+            this.y = y;
+            size = 0.59f + random.nextFloat() * 0.17f;
+            phase = random.nextFloat() * 6.28f;
+            speed = 0.66f + random.nextFloat() * 0.69f;
+            sway = 11 + random.nextFloat() * 19;
+            spin = 17 + random.nextFloat() * 24;
+        }
+    }
+
+    private Drifter[] launchCrew;
+    private long loadingStart, loadingDuration;
+    private Runnable onLoadingVisible;
+    private float outroProgress;
+
     private int mode, trackIndex;
     private World.Outfit outfit;
     private World.Vehicle vehicle;
@@ -48,6 +73,28 @@ final class SceneView extends View {
         this.outfit = outfit;
         this.vehicle = vehicle;
         this.trackIndex = trackIndex;
+        invalidate();
+    }
+
+    void loadInSpace(long duration, Runnable onVisible) {
+        mode = LOADING;
+        loadingDuration = duration;
+        onLoadingVisible = onVisible;
+        Random random = new Random();
+        launchCrew = new Drifter[]{
+            new Drifter(random, 0.15f, 0.27f, 12, -1),
+            new Drifter(random, 0.17f, 0.53f, 15, 13),
+            new Drifter(random, 0.13f, 0.78f, 0, 21),
+            new Drifter(random, 0.84f, 0.26f, 17, -1),
+            new Drifter(random, 0.84f, 0.53f, 14, 14),
+            new Drifter(random, 0.88f, 0.78f, 13, -1)
+        };
+        setContentDescription("Chargement de Briques en Piste");
+        invalidate();
+    }
+
+    void setOutroProgress(float progress) {
+        outroProgress = progress;
         invalidate();
     }
 
@@ -67,7 +114,17 @@ final class SceneView extends View {
         rect.set(0, 0, w, h);
         path.addRoundRect(rect, radius, radius, Path.Direction.CW);
         canvas.clipPath(path);
-        if (mode == RACE && race != null) {
+        if (mode == LOADING) {
+            if (onLoadingVisible != null) {
+                loadingStart = SystemClock.uptimeMillis();
+                post(onLoadingVisible);
+                onLoadingVisible = null;
+            }
+            float scale = Math.min(h / 460, w / 850);
+            canvas.scale(scale, scale);
+            drawLoading(canvas, w / scale, h / scale);
+            if (isShown()) postInvalidateDelayed(30);
+        } else if (mode == RACE && race != null) {
             float scale = Math.min(h / 268, w / 500);
             canvas.scale(scale, scale);
             drawRace(canvas, w / scale, h / scale);
@@ -83,6 +140,53 @@ final class SceneView extends View {
             }
         }
         canvas.restore();
+    }
+
+    private void drawLoading(Canvas c, float w, float h) {
+        long elapsed = SystemClock.uptimeMillis() - loadingStart;
+        double time = elapsed / 1000.0;
+        float center = w / 2;
+        gradient(c, w, h, 0xff080c25, 0xff223456);
+        oval(c, center - 285, h * 0.12f, center + 285, h * 0.79f, 0x14277eaf);
+        oval(c, center - 206, h * 0.19f, center + 206, h * 0.72f, 0x184793c4);
+        for (int i = 0; i < 145; i++) {
+            float x = wrap(i * 83.3f - (float) time * (4 + i % 11), w);
+            float y = wrap(i * 51.7f + (float) time * 4, h);
+            int alpha = 95 + (int) (75 * (1 + Math.sin(i + time * 2)));
+            circle(c, x, y, i % 13 == 0 ? 2 : 0.9f, alpha(i % 6 == 0 ? World.TEAL : World.WHITE, alpha));
+        }
+        for (Drifter floater : launchCrew) {
+            double orbit = time * floater.speed + floater.phase;
+            c.save();
+            c.translate(floater.x * w + (float) Math.sin(orbit) * floater.sway,
+                floater.y * h + (float) Math.cos(orbit * 0.78) * floater.sway);
+            c.rotate((float) Math.sin(orbit * 0.53) * floater.spin);
+            c.scale(floater.size, floater.size);
+            outfit = floater.outfit;
+            if (floater.vehicle == null) {
+                c.translate(0, 59);
+                drawPilot(c);
+            } else {
+                vehicle = floater.vehicle;
+                c.translate(0, 31);
+                drawCar(c, 0, 0, (float) time * 29, 100, time);
+            }
+            c.restore();
+        }
+        float iconY = h * 0.33f;
+        circle(c, center, iconY, 42, 0xff1a3651);
+        outline(c, center, iconY, 48, 0xff446080);
+        c.save();
+        c.rotate(-21, center, iconY);
+        oval(c, center - 54, iconY - 5, center + 54, iconY + 5, World.TEAL);
+        c.restore();
+        circle(c, center + 26, iconY - 22, 6, World.GOLD);
+        centerText(c, "BRIQUES EN PISTE", center, h * 0.56f, 43, World.GOLD);
+        centerText(c, "Chargement…", center, h * 0.64f, 18, World.WHITE);
+        float fill = Math.min(1, (float) elapsed / loadingDuration);
+        float y = h * 0.69f;
+        fillRound(c, center - 135, y, center + 135, y + 7, 3.5f, 0xff304760);
+        fillRound(c, center - 135, y, center - 135 + 270 * fill, y + 7, 3.5f, World.TEAL);
     }
 
     private void drawWorkshop(Canvas c, double phase) {
@@ -139,11 +243,11 @@ final class SceneView extends View {
         scenery(c, 404, 272, 0);
         box(c, 0, 164, 404, 272, 0xc7151f39);
         centerText(c, track.name, 202, 205, 22, World.WHITE);
-        centerText(c, "NIVEAU " + (trackIndex + 1), 202, 229, 12, track.accent);
+        centerText(c, "NIVEAU " + (trackIndex + 1) + "   ·   " + track.distance(), 202, 228, 12, track.accent);
         path.reset();
-        for (int i = 0; i <= 76; i++) {
-            float x = 28 + i * 4.5f;
-            float y = 252 - (float) track.ground(track.length * i / 76) * 0.37f;
+        for (int i = 0; i <= 114; i++) {
+            float x = 28 + i * 3f;
+            float y = 250 - (float) track.ground(track.length * i / 114) * 0.105f;
             if (i == 0) path.moveTo(x, y);
             else path.lineTo(x, y);
         }
@@ -152,16 +256,12 @@ final class SceneView extends View {
         brush.setStyle(Paint.Style.STROKE);
         c.drawPath(path, brush);
         brush.setStyle(Paint.Style.FILL);
-        for (double bump : track.bumps) {
-            float x = 28 + (float) (bump / track.length) * 342;
-            float y = 252 - (float) track.ground(bump) * 0.37f;
-            circle(c, x, y, 5, World.GOLD);
-        }
         c.restore();
     }
 
     private void drawRace(Canvas c, float w, float h) {
-        float bottom = h * 0.77f;
+        double position = race.x + (race.finished ? 95 * (1 - Math.pow(1 - outroProgress, 2)) : 0);
+        float bottom = h * 0.76f + (float) race.track.contactHeight(position);
         float start = Math.max(0, (float) race.x - Math.min(w * 0.29f, 230f));
         scenery(c, w, h, start);
 
@@ -178,20 +278,11 @@ final class SceneView extends View {
             float x = wx - start;
             float y = ground(bottom, wx);
             float nextY = ground(bottom, wx + 12);
-            int color = race.track.rough(wx) ? (wx % 24 == 0 ? World.GOLD : 0xff6e572f) : 0xff7384a3;
-            line(c, x, y, x + 12, nextY, 5.3f, color);
+            line(c, x, y, x + 12, nextY, 5.3f, 0xff7384a3);
             if (wx % 36 == 0) {
                 box(c, x + 9, y + 13, x + 32, y + 18, 0xff5d6887);
                 box(c, x, y + 29, x + 19, y + 32, 0xff303950);
             }
-        }
-        for (double bump : race.track.bumps) {
-            float xSign = (float) bump - start - 17;
-            if (xSign < -20 || xSign > w + 20) continue;
-            float ySign = ground(bottom, bump - 17);
-            line(c, xSign, ySign - 30, xSign, ySign, 3, 0xffc7b881);
-            polygon(c, World.GOLD, xSign,ySign-41, xSign-10,ySign-23, xSign+10,ySign-23);
-            centerText(c, "!", xSign, ySign - 25, 10, INK);
         }
         for (int i = race.nextCoin; i < race.track.coins.length; i++) {
             float wx = (float) race.track.coins[i];
@@ -213,22 +304,52 @@ final class SceneView extends View {
                 }
             }
         }
-        float x = (float) race.x - start;
-        float y = ground(bottom, race.x) + 1;
-        double slope = (race.track.ground(race.x + 26) - race.track.ground(race.x - 26)) / 52;
-        float tilt = (float) -Math.toDegrees(Math.atan(slope));
-        if (race.shake > 0) tilt += (float) Math.sin(race.shake * 70) * 10 * race.shake;
+        float x = (float) position - start;
+        float y = bottom - (float) race.track.contactHeight(position);
+        float pitch = (float) race.pitch;
+        float pivot = pitch >= 0 ? -39 : 40;
+        float rise = 0;
+        if (race.rolledOver) {
+            float turn = Math.min(1, outroProgress * 2.2f);
+            pitch += (Math.copySign(172, pitch) - pitch) * turn;
+            pivot *= 1 - turn;
+            rise = 53 * turn;
+        }
         c.save();
-        c.rotate(tilt, x, y);
-        drawCar(c, x, y, (float) race.x * 4, race.integrity, race.seconds);
+        c.translate(x, y - rise);
+        c.rotate((float) -race.track.angle(position));
+        c.rotate(-pitch, pivot, 0);
+        drawCar(c, 0, 0, (float) position * 4, race.rolledOver ? 0 : 100, race.seconds + outroProgress);
         c.restore();
 
+        if (race.isOver()) drawRaceOutro(c, w, h, x, y);
         fillRound(c, 18, 15, w - 18, 21, 3, 0x99101528);
         fillRound(c, 18, 15, 18 + (w - 36) * (float) (race.x / race.track.length), 21, 3, race.track.accent);
         if (paused) {
             box(c, 0, 0, w, h, 0xad101528);
             centerText(c, "Course en pause", w / 2, h / 2, 29, World.WHITE);
         }
+    }
+
+    private void drawRaceOutro(Canvas c, float w, float h, float x, float y) {
+        if (race.finished) {
+            int[] confetti = {World.GOLD, World.TEAL, World.PINK, World.PURPLE};
+            for (int i = 0; i < 36; i++) {
+                float px = wrap(w / 2 + i * 53f + (i % 5 - 2) * 30 * outroProgress, w);
+                float py = (i % 9) * 12 - 90 + outroProgress * (h + 60 + i % 4 * 13);
+                line(c, px, py, px + 6, py + 4, 2.8f, confetti[i % confetti.length]);
+            }
+        } else {
+            for (int i = 0; i < 16; i++) {
+                float shift = outroProgress * (15 + i * 5);
+                circle(c, x + shift * (i % 2 == 0 ? 1 : -1), y - shift * 0.42f, 3.2f,
+                    alpha(i % 2 == 0 ? World.GOLD : World.PINK, (int) (230 * (1 - outroProgress))));
+            }
+        }
+        float mid = w / 2;
+        int accent = race.finished ? World.TEAL : World.PINK;
+        fillRound(c, mid - 123, 32, mid + 123, 74, 12, 0xea121d31);
+        centerText(c, race.finished ? "ARRIVÉE !" : "RETOURNEMENT !", mid, 59, 23, accent);
     }
 
     private float ground(float base, double x) {
@@ -408,6 +529,12 @@ final class SceneView extends View {
                 line(c, 12, -74, 8, -43, 5, shade);
                 box(c, -10, -60, 10, -54, trim);
                 break;
+            case 7:
+                polygon(c, shade, -17,-72, 17,-72, 13,-47, -13,-47);
+                box(c, -9, -64, 9, -53, 0xff28425c);
+                line(c, -6, -58, -2, -58, 2, World.TEAL);
+                line(c, 1, -60, 6, -60, 2, World.GOLD);
+                break;
             default:
                 fillRound(c, -10, -66, 10, -48, 4, shade);
                 circle(c, -3, -58, 2.5f, World.TEAL);
@@ -495,6 +622,24 @@ final class SceneView extends View {
                 circle(c, 6, 0, 1.7f, INK);
                 line(c, -4, 9, 4, 9, 1.8f, dark);
                 break;
+            case 7:
+                fillRound(c, -19, -17, 19, 18, 4, color);
+                line(c, -12, -17, -18, -27, 2.5f, light);
+                line(c, 13, -17, 11, -25, 2.5f, light);
+                circle(c, -18, -27, 3.2f, World.GOLD);
+                circle(c, 11, -25, 2.4f, World.TEAL);
+                fillRound(c, -15, -9, 15, 3, 3, dark);
+                circle(c, -7, -3, 2.7f, World.TEAL);
+                circle(c, 7, -3, 2.7f, World.TEAL);
+                box(c, -8, 9, 8, 12, light);
+                break;
+            case 8:
+                polygon(c, color, -23,3, -19,-15, -5,-23, 16,-20, 23,-9, 23,8, 14,20, -14,20);
+                polygon(c, 0xff2a4867, -18,-2, -14,-13, 1,-18, 16,-15, 19,-7, 14,4, -15,4);
+                line(c, -13, -6, -4, -13, 2.4f, World.WHITE);
+                line(c, -8, 12, 12, 12, 2.3f, light);
+                circle(c, -19, 8, 3.3f, World.GOLD);
+                break;
             default:
                 fillRound(c, -11, -24, 11, -12, 3, dark);
                 fillRound(c, -20, -19, 20, 19, 9, color);
@@ -516,7 +661,8 @@ final class SceneView extends View {
         int bright = mix(color, World.WHITE, 0.51f);
         float radius = wheelRadius();
         float wheelY = -radius;
-        int chassis = vehicle.chassis;
+        World.Chassis chassis = World.CARS[vehicle.chassis];
+        int body = chassis.body;
 
         oval(c, -64, -5, 65, 4, 0x58101528);
         fillRound(c, -55, -23, 54, -13, 4, 0xff25314a);
@@ -524,10 +670,10 @@ final class SceneView extends View {
             line(c, mount, -33, mount + 3, wheelY, 5, 0xff8192ad);
             for (int i = 0; i < 3; i++) box(c, mount - 4, -29 + 4 * i, mount + 5, -27 + 4 * i, World.GOLD);
         }
-        polygon(c, shadow, CHASSIS_SILHOUETTES[chassis]);
+        polygon(c, shadow, CHASSIS_SILHOUETTES[body]);
         c.save();
         path.reset();
-        float[] silhouette = CHASSIS_SILHOUETTES[chassis];
+        float[] silhouette = CHASSIS_SILHOUETTES[body];
         path.moveTo(silhouette[0], silhouette[1]);
         for (int i = 2; i < silhouette.length; i += 2) path.lineTo(silhouette[i], silhouette[i + 1]);
         path.close();
@@ -541,15 +687,15 @@ final class SceneView extends View {
         }
         circle(c, 1, -29, 8, 0xff25314a);
         circle(c, 1, -29, 5.2f, bright);
-        centerText(c, Integer.toString(chassis + 1), 1, -26, 7, INK);
+        centerText(c, Integer.toString(vehicle.chassis + 1), 1, -26, 7, INK);
         line(c, 18, -29, 31, -29, 2, bright);
         c.restore();
 
-        if (chassis == 1 || chassis == 3 || chassis == 5 || chassis == 7) {
+        if (body == 1 || body == 3 || body == 5 || body == 7) {
             line(c, -52, -45, -49, -32, 3, STEEL);
             fillRound(c, -66, -49, -37, -44, 2, bright);
         }
-        if (chassis == 2 || chassis == 4 || chassis == 6) {
+        if (body == 2 || body == 4 || body == 6) {
             fillRound(c, -62, -49, -32, -40, 2, STEEL);
             line(c, -61, -49, -33, -49, 2, bright);
             line(c, 48, -32, 63, -32, 3, bright);
@@ -570,10 +716,61 @@ final class SceneView extends View {
         fillRound(c, -65, -31, -57, -26, 2, World.PINK);
         fillRound(c, 55, -23, 68, -19, 2, 0xff687c97);
         fillRound(c, -65, -22, -54, -18, 2, 0xff687c97);
+        drawTrim(c, chassis.trim, bright);
         wheel(c, -39, wheelY, rotation, radius);
         wheel(c, 40, wheelY, rotation, radius);
         if (integrity < 100) drawDamage(c, integrity, seconds);
         c.restore();
+    }
+
+    private void drawTrim(Canvas c, World.Trim trim, int bright) {
+        switch (trim) {
+            case RALLY:
+                fillRound(c, 46, -47, 61, -33, 3, STEEL);
+                circle(c, 50, -42, 3.5f, World.GOLD);
+                circle(c, 57, -42, 3.5f, World.WHITE);
+                line(c, 49, -19, 66, -17, 3.8f, bright);
+                break;
+            case SOLAR:
+                polygon(c, 0xff3d6c9e, -62,-59, -31,-62, -23,-53, -56,-50);
+                line(c, -48, -57, -43, -52, 1.5f, World.TEAL);
+                line(c, -38, -59, -33, -54, 1.5f, World.TEAL);
+                break;
+            case EXPLORER:
+                circle(c, -48, -49, 11, STEEL);
+                outline(c, -48, -49, 7, bright);
+                circle(c, -48, -49, 3, World.WHITE);
+                break;
+            case UTILITY:
+                fillRound(c, -63, -61, -37, -37, 3, STEEL);
+                box(c, -62, -59, -38, -55, bright);
+                line(c, -53, -56, -53, -39, 3, 0xffaeb7bd);
+                break;
+            case ORBITAL:
+                fillRound(c, -65, -38, -49, -25, 4, 0xff64758f);
+                oval(c, -67, -35, -59, -28, World.TEAL);
+                line(c, -57, -50, -60, -64, 2, bright);
+                circle(c, -60, -64, 2.2f, World.TEAL);
+                break;
+            case RESCUE:
+                fillRound(c, 17, -57, 34, -52, 2, 0xff182f49);
+                box(c, 18, -60, 24, -55, World.PINK);
+                box(c, 28, -60, 34, -55, World.TEAL);
+                box(c, 19, -34, 30, -30, World.WHITE);
+                box(c, 23, -38, 27, -26, World.WHITE);
+                break;
+            case RUNNER:
+                polygon(c, bright, 43,-25, 69,-22, 73,-16, 49,-17);
+                line(c, -58, -56, -40, -56, 4, World.TEAL);
+                break;
+            case ICE:
+                polygon(c, 0xffbbddec, 52,-33, 72,-28, 67,-20, 44,-20);
+                line(c, 58, -29, 53, -22, 2, 0xff45617e);
+                line(c, 65, -29, 61, -22, 2, 0xff45617e);
+                break;
+            default:
+                break;
+        }
     }
 
     private void drawDamage(Canvas c, int integrity, double seconds) {

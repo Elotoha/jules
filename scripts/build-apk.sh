@@ -20,12 +20,13 @@ work="$(mktemp -d build/package.XXXXXXXX)"
 trap 'rm -rf "$work"' EXIT
 unsigned="$work/unsigned.apk"
 aligned="$work/aligned.apk"
-mkdir -p "$work/classes" "$work/dex"
+mkdir -p "$work/classes" "$work/dex" "$work/generated"
 "$tools/aapt2" compile --dir app/res -o "$work/resources.zip"
 "$tools/aapt2" link -I "$platform" --manifest app/AndroidManifest.xml \
-    -o "$unsigned" "$work/resources.zip"
+    --java "$work/generated" -o "$unsigned" "$work/resources.zip"
 java -m jdk.compiler/com.sun.tools.javac.Main -Xlint:-options -source 8 -target 8 -bootclasspath "$tools/core-lambda-stubs.jar:$platform" \
-    -encoding UTF-8 -d "$work/classes" app/src/fr/elotoha/briques/*.java
+    -encoding UTF-8 -d "$work/classes" app/src/fr/elotoha/briques/*.java \
+    "$work/generated/fr/elotoha/briques/R.java"
 mapfile -d '' classes < <(find "$work/classes" -name '*.class' -print0)
 "$tools/d8" --min-api 23 --lib "$platform" --output "$work/dex" "${classes[@]}"
 (cd "$work/dex" && zip -q "../$(basename "$unsigned")" classes.dex)

@@ -1,5 +1,8 @@
 package fr.elotoha.briques;
 
+import java.util.Locale;
+import java.util.Random;
+
 final class World {
     static final int GOLD = 0xffFFD365;
     static final int TEAL = 0xff64E7D7;
@@ -47,11 +50,19 @@ final class World {
         new Pilot("Vega", 0xff8bc4ff, 130, "Pilote orbitale", 1, 6, 3),
         new Pilot("Sillage", 0xff54c9ba, 150, "Ninja des glaciers", 2, 6, 6),
         new Pilot("Équinoxe", 0xffc7a6ff, 170, "Gardienne des anneaux", 5, 5, 6),
-        new Pilot("Phare", 0xffffb460, 190, "Secouriste orbital", 4, 1, 1)
+        new Pilot("Phare", 0xffffb460, 190, "Secouriste orbital", 4, 1, 1),
+        new Pilot("Zénith", 0xff7ee8ff, 210, "Cartographe des nébuleuses", 8, 7, 3),
+        new Pilot("Quartz", 0xffafdb84, 235, "Mécano des astéroïdes", 7, 7, 5),
+        new Pilot("Azimut", 0xffdc9bf5, 260, "Messager des anneaux", 8, 3, 6),
+        new Pilot("Écho-7", 0xff82ebd9, 285, "Automate de reconnaissance", 7, 5, 4),
+        new Pilot("Périgée", 0xffffaa87, 320, "Gardienne des comètes", 5, 7, 5),
+        new Pilot("Alizé", 0xff99baff, 350, "Navigatrice interstellaire", 8, 6, 2)
     };
 
-    static final String[] HELMETS = {"Origine", "Visière", "Masque ninja", "Loup", "Bulle", "Blindé", "Bandeau"};
-    static final String[] TOPS = {"Origine", "Combinaison", "Kimono", "Cape", "Veste", "Plastron", "Harnais"};
+    static final String[] HELMETS = {
+        "Origine", "Visière", "Masque ninja", "Loup", "Bulle", "Blindé", "Bandeau", "Antennes", "Verrière"
+    };
+    static final String[] TOPS = {"Origine", "Combinaison", "Kimono", "Cape", "Veste", "Plastron", "Harnais", "Orbitale"};
     static final String[] BOTTOMS = {"Origine", "Bottes", "Bandages", "Poches", "Éclair", "Blindage", "Montagne"};
     static final int[] COLORS = {TEAL, GOLD, PINK, BLUE, PURPLE, GREEN, WHITE};
 
@@ -68,27 +79,49 @@ final class World {
         }
     }
 
-    static final class Chassis extends Item {
-        final int speed, acceleration, grip, armor;
+    enum Trim { STANDARD, RALLY, SOLAR, EXPLORER, UTILITY, ORBITAL, RESCUE, RUNNER, ICE }
 
-        Chassis(String name, int color, int price, int speed, int acceleration, int grip, int armor) {
+    static final class Chassis extends Item {
+        final int speed, acceleration, grip, armor, body;
+        final Trim trim;
+
+        Chassis(String name, int color, int price, int speed, int acceleration, int grip, int armor,
+                int body, Trim trim) {
             super(name, color, price);
             this.speed = speed;
             this.acceleration = acceleration;
             this.grip = grip;
             this.armor = armor;
+            this.body = body;
+            this.trim = trim;
         }
     }
 
     static final Chassis[] CARS = {
-        new Chassis("Rover", GOLD, 0, 190, 90, 109, 0),
-        new Chassis("Comète", PINK, 20, 213, 100, 109, 0),
-        new Chassis("Bastion", BLUE, 40, 180, 82, 127, 6),
-        new Chassis("Éclipse", PURPLE, 65, 222, 108, 113, 1),
-        new Chassis("Nomade", 0xffffa76e, 85, 178, 113, 134, 5),
-        new Chassis("Mistral", TEAL, 105, 226, 117, 111, 1),
-        new Chassis("Scarabée", GREEN, 130, 195, 106, 138, 7),
-        new Chassis("Spectre", WHITE, 160, 237, 114, 116, 3)
+        new Chassis("Rover", GOLD, 0, 190, 90, 109, 0, 0, Trim.STANDARD),
+        new Chassis("Comète", PINK, 20, 213, 100, 109, 0, 1, Trim.STANDARD),
+        new Chassis("Bastion", BLUE, 40, 180, 82, 127, 6, 2, Trim.STANDARD),
+        new Chassis("Éclipse", PURPLE, 65, 222, 108, 113, 1, 3, Trim.STANDARD),
+        new Chassis("Nomade", 0xffffa76e, 85, 178, 113, 134, 5, 4, Trim.STANDARD),
+        new Chassis("Mistral", TEAL, 105, 226, 117, 111, 1, 5, Trim.STANDARD),
+        new Chassis("Scarabée", GREEN, 130, 195, 106, 138, 7, 6, Trim.STANDARD),
+        new Chassis("Spectre", WHITE, 160, 237, 114, 116, 3, 7, Trim.STANDARD),
+        new Chassis("Grésillon", 0xfff8915b, 175, 202, 119, 130, 3, 0, Trim.RALLY),
+        new Chassis("Argonaute", 0xff5fe0c6, 190, 235, 110, 125, 3, 1, Trim.SOLAR),
+        new Chassis("Mammouth", 0xffe6b769, 205, 182, 122, 144, 9, 2, Trim.UTILITY),
+        new Chassis("Vif-Argent", 0xffd7efff, 220, 247, 126, 112, 2, 3, Trim.RUNNER),
+        new Chassis("Dune", 0xffe4a462, 240, 216, 118, 140, 5, 4, Trim.EXPLORER),
+        new Chassis("Ion", 0xffad98ff, 260, 246, 122, 122, 3, 5, Trim.ORBITAL),
+        new Chassis("Avalanche", 0xff8bddff, 280, 207, 123, 151, 7, 6, Trim.ICE),
+        new Chassis("Signal", 0xffff7387, 300, 228, 129, 137, 5, 7, Trim.RESCUE),
+        new Chassis("Boussole", 0xff78dca9, 325, 212, 125, 142, 6, 0, Trim.EXPLORER),
+        new Chassis("Lynx", 0xffe1f58a, 350, 249, 128, 132, 3, 1, Trim.RALLY),
+        new Chassis("Balise", 0xffff967a, 375, 217, 134, 146, 8, 2, Trim.RESCUE),
+        new Chassis("Graviton", 0xff83a7fb, 400, 253, 127, 135, 4, 3, Trim.ORBITAL),
+        new Chassis("Crête", 0xffade8fc, 430, 222, 127, 154, 7, 4, Trim.ICE),
+        new Chassis("Hélios", 0xffffd681, 460, 248, 125, 138, 5, 5, Trim.SOLAR),
+        new Chassis("Titan", 0xff69b6b5, 495, 219, 136, 152, 10, 6, Trim.UTILITY),
+        new Chassis("Pulsar", 0xffed91cf, 530, 265, 137, 129, 4, 7, Trim.RUNNER)
     };
 
     static final class Part {
@@ -116,7 +149,7 @@ final class World {
 
     static final class Vehicle {
         final int chassis, wheels, motor, color;
-        final int topSpeed, acceleration, safeSpeed, armor;
+        final int topSpeed, acceleration, grip, armor;
 
         Vehicle(int chassis, int wheels, int motor, int paint) {
             this.chassis = chassis;
@@ -128,125 +161,131 @@ final class World {
             color = paint == 0 ? frame.color : COLORS[paint - 1];
             topSpeed = frame.speed + tire.speed + engine.speed;
             acceleration = frame.acceleration + tire.acceleration + engine.acceleration;
-            safeSpeed = frame.grip + tire.grip;
+            grip = frame.grip + tire.grip;
             armor = frame.armor;
         }
     }
 
     static final class Track {
-        static final int ROUGH_LENGTH = 110;
+        private static final int SEGMENT_LENGTH = 240;
         final String name;
         final int accent, groundColor;
         final double[] heights;
-        final double[] bumps;
         final double length;
         final double[] coins;
 
-        Track(String name, int accent, int groundColor, double[] heights, double... bumps) {
+        Track(String name, int accent, int groundColor, int segments, int seed, int relief, double... opening) {
             this.name = name;
             this.accent = accent;
             this.groundColor = groundColor;
-            this.heights = heights;
-            this.bumps = bumps;
-            length = (heights.length - 1) * 240;
-            coins = new double[(int) ((length - 180) / 70)];
-            for (int i = 0; i < coins.length; i++) coins[i] = 140 + i * 70;
+            heights = new double[segments + 1];
+            System.arraycopy(opening, 0, heights, 0, opening.length);
+            Random variation = new Random(seed);
+            for (int i = opening.length; i < segments - 1; i++) {
+                double ridge = Math.sin(i * 0.91 + seed) * 0.58 + Math.sin(i * 0.41 + seed) * 0.26;
+                heights[i] = relief * (ridge + (variation.nextDouble() - 0.5) * 0.35);
+            }
+            length = segments * SEGMENT_LENGTH;
+            coins = new double[(int) ((length - 180) / 88)];
+            for (int i = 0; i < coins.length; i++) coins[i] = 140 + i * 88;
         }
 
         double ground(double x) {
-            double segment = Math.max(0, Math.min(heights.length - 1, x / 240));
+            double segment = Math.max(0, Math.min(heights.length - 1, x / SEGMENT_LENGTH));
             int a = (int) segment;
             if (a == heights.length - 1) return heights[a];
             double t = segment - a;
             return heights[a] + (heights[a + 1] - heights[a]) * (t * t * (3 - 2 * t));
         }
 
-        int roughZone(double x) {
-            for (int i = 0; i < bumps.length; i++) {
-                if (x >= bumps[i] && x < bumps[i] + ROUGH_LENGTH) return i;
-            }
-            return -1;
-        }
+        String distance() { return String.format(Locale.FRANCE, "%.1f km", length / 1000); }
 
-        boolean rough(double x) { return roughZone(x) >= 0; }
-
-        boolean roughAhead(double x, double distance) {
-            for (double start : bumps) {
-                if (x < start + ROUGH_LENGTH && x + distance >= start) return true;
-            }
-            return false;
-        }
+        // Use the surface below the two axles for both simulation and drawing.
+        double slope(double x) { return (ground(x + 40) - ground(x - 40)) / 80; }
+        double contactHeight(double x) { return (ground(x + 40) + ground(x - 40)) / 2; }
+        double angle(double x) { return Math.toDegrees(Math.atan(slope(x))); }
     }
 
     static final Track[] TRACKS = {
-        new Track("Base Lunaire", TEAL, 0xff3d455e,
-            new double[]{0, 0, 26, -20, 45, 50, 0, -26, 40, 4, 0}, 620, 1230, 1780),
-        new Track("Temple des Nuages", PURPLE, 0xff53425a,
-            new double[]{0, 18, 60, -35, 40, -20, 56, 70, 3, -34, 50, 0, 0}, 520, 1080, 1660, 2280),
-        new Track("Mégapole Atlas", GOLD, 0xff283243,
-            new double[]{0, 12, -30, 42, 64, -44, 28, -35, 36, 82, -16, 29, 0, 0}, 500, 1010, 1430, 2090, 2640),
-        new Track("Canyon Solaire", 0xffffad6f, 0xff884e44,
-            new double[]{0, 33, 65, -38, -48, 36, 66, 4, -26, 67, 45, -32, 54, 6, 0}, 500, 1010, 1520, 1970, 2460, 2960),
-        new Track("Glacier Boréal", 0xffacebff, 0xff386486,
-            new double[]{0, 28, -52, -45, 10, 78, 42, -26, 84, 55, -28, 17, -48, 37, 17, 0},
-            490, 905, 1380, 1840, 2300, 2780, 3260),
-        new Track("Fonderie Volcanique", 0xffff8762, 0xff45313d,
-            new double[]{0, -18, 51, 82, -34, 68, 0, -52, 33, 78, -38, 48, 79, -20, 49, 18, 0},
-            470, 840, 1220, 1620, 2050, 2440, 2780, 3140, 3520)
+        new Track("Base Lunaire", TEAL, 0xff3d455e, 52, 18, 83,
+            0, 0, 32, -40, 58, 21, -54, 46, 8, -24),
+        new Track("Temple des Nuages", PURPLE, 0xff53425a, 56, 23, 106,
+            0, 0, 58, -45, 54, -28, 62, 65, 2, -44, 75),
+        new Track("Mégapole Atlas", GOLD, 0xff283243, 60, 35, 122,
+            0, 0, -36, 44, 75, -57, 48, -50, 33, 99, -55),
+        new Track("Canyon Solaire", 0xffffad6f, 0xff884e44, 64, 46, 143,
+            0, 0, 77, -46, -72, 47, 98, 21, -61, 93, -20),
+        new Track("Glacier Boréal", 0xffacebff, 0xff386486, 70, 57, 159,
+            0, 0, -75, -78, 20, 105, 51, -69, 84, 52, -92),
+        new Track("Fonderie Volcanique", 0xffff8762, 0xff45313d, 76, 62, 181,
+            0, 0, 74, 112, -76, 108, 12, -95, 55, 103, -90)
     };
 
     static final class Race {
+        private static final double ROLLOVER_ANGLE = 87;
         final Track track;
         final Vehicle vehicle;
-        double x = 64;
+        double x = 70;
         double speed;
         double seconds;
-        double shake;
+        double pitch;
+        double pitchVelocity;
         int coins;
-        int impacts;
         int nextCoin;
-        int integrity = 100;
-        int lastDamagedZone = -1;
         boolean finished;
+        boolean rolledOver;
 
         Race(Track track, Vehicle vehicle) {
             this.track = track;
             this.vehicle = vehicle;
         }
 
-        void step(double dt, boolean throttle, boolean brake) {
-            if (isOver()) return;
+        void step(double dt, boolean throttle, boolean brake, boolean liftFront, boolean liftRear) {
+            if (isOver() || dt <= 0) return;
             seconds += dt;
-            shake = Math.max(0, shake - dt);
-            double slope = (track.ground(x + 4) - track.ground(x - 4)) / 8;
-            double force = brake ? -240 : throttle ? vehicle.acceleration * (0.8 + integrity * 0.002) : -44;
-            double topSpeed = vehicle.topSpeed * (0.86 + integrity * 0.0014);
-            speed = Math.max(0, Math.min(topSpeed, speed + (force - slope * 34) * dt));
-            x = Math.min(track.length, x + speed * dt);
+            double grade = track.slope(x);
+            double gravity = -171 * grade;
+            boolean powering = throttle && !brake;
+            // Under power, the gearbox keeps enough torque to climb every grade on the courses.
+            if (powering) gravity = Math.max(gravity, -vehicle.acceleration * 0.72);
+            double drive = brake ? -340 : powering ? vehicle.acceleration : 0;
+            double resistance = 6 + speed * 0.045;
+            double speedBefore = speed;
+            double limit = vehicle.topSpeed + Math.max(0, -grade * 38);
+            speed = clamp(speed + (drive + gravity - resistance) * dt, 0, limit);
+            double nextX = Math.min(track.length, x + speed * dt);
 
-            int zone = track.roughZone(x);
-            if (zone >= 0 && zone != lastDamagedZone && speed > vehicle.safeSpeed) {
-                int damage = 33 + (int) ((speed - vehicle.safeSpeed) * 0.14) - vehicle.armor;
-                integrity = Math.max(0, integrity - damage);
-                lastDamagedZone = zone;
-                shake = 0.55;
-                impacts++;
-                speed = wrecked() ? 0 : speed * 0.55;
+            double groundChange = track.angle(nextX) - track.angle(x);
+            double response = 6.2 + vehicle.grip * 0.026 + vehicle.armor * 0.08;
+            if (liftFront != liftRear) {
+                double wheelTorque = liftFront ? 77 : -77;
+                pitchVelocity += (wheelTorque - pitchVelocity) * 6 * dt;
+            } else {
+                double acceleration = (speed - speedBefore) / dt;
+                double wheelie = powering ? clamp(acceleration * 0.21, 0, 19) : 0;
+                double brakingDip = brake && speed > 0 ? 5 : 0;
+                pitchVelocity += ((wheelie - brakingDip - pitch) * 24 - pitchVelocity * response) * dt;
             }
+            pitch += pitchVelocity * dt - groundChange * (0.25 + speed / 650);
+            x = nextX;
             while (nextCoin < track.coins.length && track.coins[nextCoin] <= x + 20) {
                 nextCoin++;
                 coins++;
             }
-            finished = x >= track.length;
+            rolledOver = Math.abs(pitch) >= ROLLOVER_ANGLE;
+            if (rolledOver) speed = 0;
+            finished = !rolledOver && x >= track.length;
         }
 
-        boolean caution() { return track.roughAhead(x, 100 + speed * 0.27); }
-        boolean wrecked() { return integrity == 0; }
-        boolean isOver() { return finished || wrecked(); }
+        boolean isOver() { return finished || rolledOver; }
 
-        int bonus() {
-            return finished ? 8 + Math.max(0, 6 - impacts * 2) : 0;
-        }
+        int bonus() { return finished ? 18 : 0; }
+
+        int reward() { return coins + bonus(); }
+    }
+
+    private static double clamp(double value, double min, double max) {
+        return Math.max(min, Math.min(max, value));
     }
 
     static int purchase(int balance, int price) {
