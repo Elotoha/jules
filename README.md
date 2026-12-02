@@ -8,12 +8,13 @@ Télécharge [l’APK](releases/briques-en-piste.apk) sur un appareil sous Andro
 
 ## Jouer
 
-1. Choisis un pilote et la couleur de sa tenue.
-2. Choisis un châssis, des roues, un moteur et une peinture. Les pièces du véhicule influencent sa vitesse, son accélération et sa tenue sur les bandes jaunes.
-3. Départ pour la Base Lunaire. Maintiens **Accélérer** pour avancer. Maintiens **Freiner** avant les bandes jaunes pour éviter les chocs. Les pièces du trajet sont ramassées au passage et créditées à l’arrivée.
-4. Retourne au garage pour débloquer de nouveaux pilotes et châssis avec tes pièces. Termine la Base Lunaire puis le Temple des Nuages pour accéder à la Mégapole Atlas.
+1. Utilise les flèches autour du pilote en lévitation pour parcourir les douze personnages. Change séparément son casque, son haut, son bas et sa couleur.
+2. Au garage, parcoure les huit châssis en lévitation. Choisis parmi cinq jeux de roues, cinq moteurs et plusieurs peintures. L’adhérence détermine la vitesse sûre sur les bandes jaunes et le blindage amortit les chocs.
+3. Maintiens **Accélérer** pour avancer. **Freiner** avant les bandes jaunes te permet de passer sous la vitesse affichée. Un choc fait baisser l’état du véhicule et réduit ses performances. À 0 %, la course est perdue et tu peux réessayer avec un véhicule réparé.
+4. Termine le niveau pour conserver les pièces ramassées et débloquer le suivant. Les six niveaux traversent la Base Lunaire, le Temple des Nuages, la Mégapole Atlas, le Canyon Solaire, le Glacier Boréal et la Fonderie Volcanique.
+5. Dépense tes pièces pour débloquer des pilotes et des châssis depuis leurs menus de sélection.
 
-Le jeu enregistre sur l’appareil tes choix, tes achats, tes pièces et tes meilleurs temps.
+Le jeu enregistre sur l’appareil tes choix, tes achats, tes pièces, les niveaux débloqués et tes meilleurs temps.
 
 ## Compiler et tester
 

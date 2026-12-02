@@ -14,6 +14,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -28,13 +29,18 @@ public final class GameActivity extends Activity {
     private static final int PILOT = 0, GARAGE = 1, MAP = 2, RACE = 3, FINISH = 4;
     private SharedPreferences profile;
     private int screen;
-    private int pilot, suit, car, wheels, motor, paint, track;
+    private int pilot, suit, helmet, top, bottom, car, wheels, motor, paint, track;
+    private int pilotPreview, carPreview;
     private int balance, openPilots, openCars, openTracks;
     private boolean throttle, brake, paused, foreground, tickScheduled;
     private long throttleUntil, brakeUntil, lastFrame;
     private World.Race race;
     private LinearLayout root, header;
-    private TextView raceProgress, raceWarning;
+    private TextView walletLabel, workshopSubtitle, vehicleStats;
+    private TextView raceProgress, raceIntegrity, raceWarning;
+    private FrameLayout previewPanel;
+    private Button catalogAction;
+    private ScrollView workshopScroll;
     private Button pauseButton;
     private SceneView scene;
 
@@ -49,6 +55,9 @@ public final class GameActivity extends Activity {
         openTracks = profile.getInt("tracks", 1);
         pilot = profile.getInt("pilot", 0);
         suit = profile.getInt("suit", 0);
+        helmet = profile.getInt("helmet", 0);
+        top = profile.getInt("top", 0);
+        bottom = profile.getInt("bottom", 0);
         car = profile.getInt("car", 0);
         wheels = profile.getInt("wheels", 0);
         motor = profile.getInt("motor", 0);
@@ -64,7 +73,8 @@ public final class GameActivity extends Activity {
     private SharedPreferences.Editor save(SharedPreferences.Editor editor) {
         return editor.putInt("balance", balance).putInt("pilots", openPilots)
             .putInt("cars", openCars).putInt("tracks", openTracks).putInt("pilot", pilot)
-            .putInt("suit", suit).putInt("car", car).putInt("wheels", wheels)
+            .putInt("suit", suit).putInt("helmet", helmet).putInt("top", top).putInt("bottom", bottom)
+            .putInt("car", car).putInt("wheels", wheels)
             .putInt("motor", motor).putInt("paint", paint).putInt("track", track);
     }
 
@@ -124,7 +134,8 @@ public final class GameActivity extends Activity {
         TextView section = label(stage, 14, TEXT, true);
         section.setGravity(Gravity.CENTER);
         header.addView(section, new LinearLayout.LayoutParams(0, -1, 1));
-        if (!counter.isEmpty()) header.addView(label(counter, 15, World.GOLD, true));
+        walletLabel = label(counter, 15, World.GOLD, true);
+        if (!counter.isEmpty()) header.addView(walletLabel);
         setContentView(root);
     }
 
@@ -134,92 +145,172 @@ public final class GameActivity extends Activity {
         contentParams.topMargin = dp(6);
         root.addView(content, contentParams);
 
+        previewPanel = new FrameLayout(this);
+        content.addView(previewPanel, new LinearLayout.LayoutParams(0, -1, 1));
         scene = new SceneView(this);
         updatePreview(mode);
-        scene.setContentDescription(title);
-        content.addView(scene, new LinearLayout.LayoutParams(0, -1, 1));
+        previewPanel.addView(scene, new FrameLayout.LayoutParams(-1, -1));
 
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
+        workshopScroll = new ScrollView(this);
+        workshopScroll.setFillViewport(true);
         LinearLayout.LayoutParams scrollParams = new LinearLayout.LayoutParams(0, -1, 1);
         scrollParams.leftMargin = dp(10);
-        content.addView(scroll, scrollParams);
+        content.addView(workshopScroll, scrollParams);
         LinearLayout menu = column();
         menu.setPadding(dp(12), dp(6), dp(12), dp(8));
         menu.setBackground(background(PANEL, 18));
-        scroll.addView(menu, new ScrollView.LayoutParams(-1, -2));
+        workshopScroll.addView(menu, new ScrollView.LayoutParams(-1, -2));
         menu.addView(label(title, 23, TEXT, true));
-        addText(menu, subtitle, 13, MUTED);
+        workshopSubtitle = addText(menu, subtitle, 13, MUTED);
         return menu;
     }
 
     private void showPilot() {
+        pilotPreview = pilot;
         makeScreen(PILOT, "1 / 3     Pilote", wallet());
-        LinearLayout menu = workshop("Choisis ton pilote", "Sélectionne un personnage et la couleur de sa tenue.", SceneView.PILOT);
-        addText(menu, "PERSONNAGE", 12, World.TEAL);
-        for (int i = 0; i < World.PILOTS.length; i += 3) {
-            LinearLayout options = optionRow(menu);
-            for (int j = i; j < Math.min(i + 3, World.PILOTS.length); j++) {
-                final int choice = j;
-                addItem(options, World.PILOTS[j], j, pilot, openPilots, () -> choosePilot(choice));
-            }
-        }
-        cycleRow(menu, "Tenue", colorName(suit), delta -> {
+        LinearLayout menu = workshop("Personnalise ton pilote", "", SceneView.PILOT);
+        addCarousel("Pilote", () -> changePilot(-1), () -> changePilot(1));
+        cycleRow(menu, "Casque", World.HELMETS[helmet], delta -> {
+            helmet = cycle(helmet, delta, World.HELMETS.length);
+            save();
+            updatePreview(SceneView.PILOT);
+            return World.HELMETS[helmet];
+        });
+        cycleRow(menu, "Haut", World.TOPS[top], delta -> {
+            top = cycle(top, delta, World.TOPS.length);
+            save();
+            updatePreview(SceneView.PILOT);
+            return World.TOPS[top];
+        });
+        cycleRow(menu, "Bas", World.BOTTOMS[bottom], delta -> {
+            bottom = cycle(bottom, delta, World.BOTTOMS.length);
+            save();
+            updatePreview(SceneView.PILOT);
+            return World.BOTTOMS[bottom];
+        });
+        cycleRow(menu, "Couleur", colorName(suit), delta -> {
             suit = cycle(suit, delta, World.COLORS.length + 1);
             save();
             updatePreview(SceneView.PILOT);
             return colorName(suit);
         });
-        footer(null, null, "Construire le véhicule  ›", this::showGarage);
+        catalogAction = footer(null, null, "", this::confirmPilot);
+        updatePilotMenu();
     }
 
-    private void choosePilot(int choice) {
-        if ((openPilots & (1 << choice)) == 0) {
-            buy(World.PILOTS[choice], () -> {
-                openPilots |= 1 << choice;
-                selectPilot(choice);
-            });
-        } else {
-            selectPilot(choice);
+    private void changePilot(int delta) {
+        pilotPreview = cycle(pilotPreview, delta, World.PILOTS.length);
+        if (owns(openPilots, pilotPreview)) {
+            pilot = pilotPreview;
+            save();
         }
+        updatePilotMenu();
     }
 
-    private void selectPilot(int choice) {
-        pilot = choice;
-        save();
-        showPilot();
+    private void updatePilotMenu() {
+        World.Pilot preview = World.PILOTS[pilotPreview];
+        boolean owned = owns(openPilots, pilotPreview);
+        workshopSubtitle.setText(catalogIndex(pilotPreview, World.PILOTS.length) + preview.family);
+        catalogAction.setText(owned ? "Construire le véhicule  ›" : unlockLabel(preview));
+        walletLabel.setText(wallet());
+        updatePreview(SceneView.PILOT);
+    }
+
+    private void confirmPilot() {
+        if (owns(openPilots, pilotPreview)) {
+            showGarage();
+            return;
+        }
+        int choice = pilotPreview;
+        buy(World.PILOTS[choice], () -> {
+            openPilots |= 1 << choice;
+            pilot = choice;
+            save();
+            updatePilotMenu();
+        });
     }
 
     private void showGarage() {
+        carPreview = car;
         makeScreen(GARAGE, "2 / 3     Garage", wallet());
-        LinearLayout menu = workshop("Construis ton véhicule", "Assemble un châssis, des roues et un moteur.", SceneView.CAR);
-        addText(menu, "CHÂSSIS", 12, World.TEAL);
-        for (int i = 0; i < World.CARS.length; i += 2) {
-            LinearLayout options = optionRow(menu);
-            for (int j = i; j < i + 2; j++) {
-                final int choice = j;
-                addItem(options, World.CARS[j], j, car, openCars, () -> chooseCar(choice));
-            }
-        }
-        cycleRow(menu, "Roues", World.WHEELS[wheels], delta -> {
+        LinearLayout menu = workshop("Construis ton véhicule", "", SceneView.CAR);
+        addCarousel("Châssis", () -> changeCar(-1), () -> changeCar(1));
+        cycleRow(menu, "Roues", World.WHEELS[wheels].name, delta -> {
             wheels = cycle(wheels, delta, World.WHEELS.length);
             save();
-            updatePreview(SceneView.CAR);
-            return World.WHEELS[wheels];
+            updateGarageMenu();
+            return World.WHEELS[wheels].name;
         });
-        cycleRow(menu, "Moteur", World.MOTORS[motor], delta -> {
+        cycleRow(menu, "Moteur", World.MOTORS[motor].name, delta -> {
             motor = cycle(motor, delta, World.MOTORS.length);
             save();
-            updatePreview(SceneView.CAR);
-            return World.MOTORS[motor];
+            updateGarageMenu();
+            return World.MOTORS[motor].name;
         });
         cycleRow(menu, "Peinture", colorName(paint), delta -> {
             paint = cycle(paint, delta, World.COLORS.length + 1);
             save();
-            updatePreview(SceneView.CAR);
+            updateGarageMenu();
             return colorName(paint);
         });
-        footer("‹  Pilote", this::showPilot, "Choisir un parcours  ›", this::showMap);
+        vehicleStats = addText(menu, "", 13, World.TEAL);
+        catalogAction = footer("‹  Pilote", this::showPilot, "", this::confirmCar);
+        updateGarageMenu();
+    }
+
+    private void changeCar(int delta) {
+        carPreview = cycle(carPreview, delta, World.CARS.length);
+        if (owns(openCars, carPreview)) {
+            car = carPreview;
+            save();
+        }
+        updateGarageMenu();
+    }
+
+    private void updateGarageMenu() {
+        World.Vehicle preview = vehicle(carPreview);
+        World.Chassis chassis = World.CARS[carPreview];
+        boolean owned = owns(openCars, carPreview);
+        workshopSubtitle.setText(catalogIndex(carPreview, World.CARS.length) + chassis.name);
+        vehicleStats.setText("Vitesse " + preview.topSpeed + "  ·  Accélération " + preview.acceleration
+            + "\nAdhérence " + preview.safeSpeed + "  ·  Blindage " + preview.armor);
+        catalogAction.setText(owned ? "Choisir un niveau  ›" : unlockLabel(chassis));
+        walletLabel.setText(wallet());
+        updatePreview(SceneView.CAR);
+    }
+
+    private void confirmCar() {
+        if (owns(openCars, carPreview)) {
+            showMap();
+            return;
+        }
+        int choice = carPreview;
+        buy(World.CARS[choice], () -> {
+            openCars |= 1 << choice;
+            car = choice;
+            save();
+            updateGarageMenu();
+        });
+    }
+
+    private static boolean owns(int mask, int index) { return (mask & (1 << index)) != 0; }
+
+    private static String catalogIndex(int index, int total) { return (index + 1) + " / " + total + "  ·  "; }
+
+    private static String unlockLabel(World.Item item) { return "Débloquer  ·  " + item.price + " pièces"; }
+
+    private void addCarousel(String name, Runnable previous, Runnable next) {
+        addSideArrow("‹", name + " précédent", Gravity.LEFT, previous);
+        addSideArrow("›", name + " suivant", Gravity.RIGHT, next);
+    }
+
+    private void addSideArrow(String symbol, String description, int side, Runnable action) {
+        Button arrow = button(symbol, 0xee243450, TEXT, action);
+        arrow.setTextSize(32);
+        arrow.setContentDescription(description);
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(dp(48), dp(54), Gravity.CENTER_VERTICAL | side);
+        params.leftMargin = params.rightMargin = dp(8);
+        previewPanel.addView(arrow, params);
     }
 
     private interface CycleAction { String change(int delta); }
@@ -236,23 +327,6 @@ public final class GameActivity extends Activity {
         Button next = button("›", 0xff2a3658, TEXT, () -> current.setText(action.change(1)));
         next.setContentDescription(name + " suivant");
         options.addView(next, new LinearLayout.LayoutParams(dp(42), dp(44)));
-    }
-
-    private void chooseCar(int choice) {
-        if ((openCars & (1 << choice)) == 0) {
-            buy(World.CARS[choice], () -> {
-                openCars |= 1 << choice;
-                selectCar(choice);
-            });
-        } else {
-            selectCar(choice);
-        }
-    }
-
-    private void selectCar(int choice) {
-        car = choice;
-        save();
-        showGarage();
     }
 
     private void buy(World.Item item, Runnable success) {
@@ -274,32 +348,44 @@ public final class GameActivity extends Activity {
     }
 
     private void showMap() {
-        makeScreen(MAP, "3 / 3     Parcours", wallet());
-        LinearLayout menu = workshop(World.TRACKS[track].name, "Ralentis sur les bandes jaunes et ramasse les pièces.", SceneView.MAP);
+        makeScreen(MAP, "3 / 3     Niveaux", wallet());
+        int best = profile.getInt("best" + track, 0);
+        String subtitle = best > 0 ? "Meilleur temps : " + time(best / 1000.0) : "Freine avant les bandes jaunes.";
+        LinearLayout menu = workshop("Choisis un niveau", subtitle, SceneView.MAP);
+        Button selected = null;
         for (int i = 0; i < World.TRACKS.length; i++) {
             final int choice = i;
             LinearLayout options = optionRow(menu);
-            String name = World.TRACKS[i].name;
-            if ((openTracks & (1 << i)) == 0) name += "  ·  Verrouillé";
-            option(options, name, i == track, () -> {
-                if ((openTracks & (1 << choice)) != 0) {
+            String name = levelName(i);
+            if (!owns(openTracks, i)) name += "  ·  Verrouillé";
+            Button entry = option(options, name, i == track, () -> {
+                if (owns(openTracks, choice)) {
                     track = choice;
                     save();
                     showMap();
                 } else {
-                    new AlertDialog.Builder(this).setMessage("Termine " + World.TRACKS[choice - 1].name + " pour débloquer ce parcours.")
+                    new AlertDialog.Builder(this).setMessage("Termine " + World.TRACKS[choice - 1].name + " pour débloquer ce niveau.")
                         .setPositiveButton("OK", null).show();
                 }
             });
+            if (i == track) selected = entry;
         }
-        int best = profile.getInt("best" + track, 0);
-        if (best > 0) addText(menu, "Meilleur temps   " + time(best / 1000.0), 13, World.TEAL);
+        if (selected != null && track > 2) {
+            ScrollView scroll = workshopScroll;
+            Button entry = selected;
+            scroll.post(() -> {
+                int bottom = ((View) entry.getParent()).getBottom();
+                scroll.scrollTo(0, Math.max(0, bottom - scroll.getHeight() + dp(8)));
+            });
+        }
         footer("‹  Garage", this::showGarage, "Démarrer la course  ›", this::startRace);
     }
 
+    private static String levelName(int level) { return (level + 1) + "  ·  " + World.TRACKS[level].name; }
+
     private void startRace() {
-        race = new World.Race(World.TRACKS[track], car, wheels, motor);
-        makeScreen(RACE, World.TRACKS[track].name, "");
+        race = new World.Race(World.TRACKS[track], vehicle(car));
+        makeScreen(RACE, levelName(track), "");
         raceProgress = label("", 14, World.GOLD, true);
         header.addView(raceProgress);
         pauseButton = button("Pause", PANEL, TEXT, () -> setPaused(!paused));
@@ -310,13 +396,19 @@ public final class GameActivity extends Activity {
         updatePreview(SceneView.RACE);
         scene.setRace(race);
         root.addView(scene, new LinearLayout.LayoutParams(-1, 0, 1));
-        raceWarning = label("Maintiens Accélérer pour partir", 13, MUTED, true);
+        LinearLayout instruments = column();
+        instruments.setGravity(Gravity.CENTER);
+        raceIntegrity = label("", 13, World.TEAL, true);
+        raceIntegrity.setGravity(Gravity.CENTER);
+        instruments.addView(raceIntegrity);
+        raceWarning = label("", 13, MUTED, true);
         raceWarning.setGravity(Gravity.CENTER);
+        instruments.addView(raceWarning);
         LinearLayout controls = row();
         controls.setGravity(Gravity.CENTER_VERTICAL);
         root.addView(controls, new LinearLayout.LayoutParams(-1, dp(56)));
         controls.addView(driveButton("Freiner", PINK_CONTROL, false), new LinearLayout.LayoutParams(dp(133), dp(52)));
-        controls.addView(raceWarning, new LinearLayout.LayoutParams(0, -1, 1));
+        controls.addView(instruments, new LinearLayout.LayoutParams(0, -1, 1));
         controls.addView(driveButton("Accélérer", World.GOLD, true), new LinearLayout.LayoutParams(dp(133), dp(52)));
         setPaused(false);
         updateRaceHud();
@@ -384,7 +476,9 @@ public final class GameActivity extends Activity {
                 }
             }
             lastFrame = now;
-            if (race.finished) {
+            if (race.wrecked()) {
+                showWreck();
+            } else if (race.finished) {
                 finishRace();
             } else {
                 scene.invalidate();
@@ -394,46 +488,70 @@ public final class GameActivity extends Activity {
         }
     };
 
-    private String previousProgress = "";
-    private String previousWarning = "";
     private void updateRaceHud() {
-        String progress = race.coins + " pièces   ·   " + (int) (100 * race.x / race.track.length) + " %";
-        if (!progress.equals(previousProgress) || raceProgress.length() == 0) {
-            raceProgress.setText(progress);
-            previousProgress = progress;
-        }
+        showValue(raceProgress, race.coins + " pièces");
+        showValue(raceIntegrity, "État " + race.integrity + " %   ·   Vitesse " + (int) race.speed);
+        raceIntegrity.setTextColor(race.integrity > 62 ? World.TEAL : race.integrity > 32 ? World.GOLD : World.PINK);
         String warning = paused ? "Course en pause" : race.shake > 0 ? "Choc !"
-            : race.caution() ? "Zone cahoteuse : freine !" : race.seconds == 0
-            ? "Maintiens Accélérer pour partir" : time(race.seconds);
-        if (!warning.equals(previousWarning) || raceWarning.length() == 0) {
-            raceWarning.setText(warning);
-            raceWarning.setTextColor(race.caution() ? World.GOLD : MUTED);
-            previousWarning = warning;
+            : race.caution() ? "Zone jaune · max. " + race.vehicle.safeSpeed
+            : race.seconds == 0 ? "Maintiens Accélérer" : time(race.seconds);
+        if (!paused && race.caution() && race.speed > race.vehicle.safeSpeed && race.shake == 0) {
+            warning = "Freine ! " + warning;
         }
+        showValue(raceWarning, warning);
+        raceWarning.setTextColor(race.shake > 0 ? World.PINK : race.caution() ? World.GOLD : MUTED);
+    }
+
+    private static void showValue(TextView view, String value) {
+        if (!value.contentEquals(view.getText())) view.setText(value);
+    }
+
+    private void showWreck() {
+        makeScreen(FINISH, levelName(track), wallet());
+        LinearLayout menu = workshop("Véhicule cassé", "La course est perdue.", SceneView.WRECK);
+        addText(menu, "État   0 %", 20, World.PINK);
+        addText(menu, race.impacts + " chocs  ·  " + race.coins + " pièces perdues", 15, MUTED);
+        addText(menu, "Freine avant les bandes jaunes pour passer sous la vitesse indiquée.", 14, TEXT);
+        footer("‹  Niveaux", this::showMap, "Réessayer  ›", this::startRace);
     }
 
     private void finishRace() {
         balance += race.coins + race.bonus();
-        boolean unlocked = track + 1 < World.TRACKS.length && (openTracks & (1 << (track + 1))) == 0;
+        boolean hasNext = track + 1 < World.TRACKS.length;
+        boolean unlocked = hasNext && !owns(openTracks, track + 1);
         if (unlocked) openTracks |= 1 << (track + 1);
         int millis = (int) Math.round(race.seconds * 1000);
         int best = profile.getInt("best" + track, Integer.MAX_VALUE);
         save(profile.edit().putInt("best" + track, Math.min(millis, best))).apply();
         makeScreen(FINISH, "Arrivée", wallet());
-        LinearLayout menu = workshop("Parcours terminé !", race.track.name + "  ·  " + time(race.seconds), SceneView.CAR);
+        LinearLayout menu = workshop("Niveau terminé !", levelName(track) + "  ·  " + time(race.seconds), SceneView.CAR);
         addText(menu, "+" + race.coins + " pièces ramassées", 19, World.GOLD);
         addText(menu, "+" + race.bonus() + " pièces de bonus", 16, World.TEAL);
-        addText(menu, race.impacts == 0 ? "Conduite sans choc" : race.impacts + " choc(s) sur la piste", 14, MUTED);
+        addText(menu, "État à l’arrivée   " + race.integrity + " %", 14, MUTED);
         if (unlocked) addText(menu, "Débloqué : " + World.TRACKS[track + 1].name, 15, World.TEAL);
-        footer("‹  Parcours", this::showMap, "Retour au garage  ›", this::showGarage);
+        if (hasNext) {
+            footer("‹  Garage", this::showGarage, "Niveau suivant  ›", () -> {
+                track++;
+                save();
+                showMap();
+            });
+        } else {
+            footer("‹  Niveaux", this::showMap, "Retour au garage  ›", this::showGarage);
+        }
     }
 
     private void updatePreview(int mode) {
-        scene.preview(mode, pilot, avatarColor(), car, wheels, motor, vehicleColor(), track);
+        int selectedPilot = screen == PILOT ? pilotPreview : pilot;
+        int selectedCar = screen == GARAGE ? carPreview : car;
+        World.Outfit outfit = new World.Outfit(selectedPilot, suit, helmet, top, bottom);
+        World.Vehicle vehicle = vehicle(selectedCar);
+        scene.preview(mode, outfit, vehicle, track);
+        if (mode == SceneView.PILOT) scene.setContentDescription(outfit.pilot.name);
+        if (mode == SceneView.CAR || mode == SceneView.WRECK) scene.setContentDescription(World.CARS[selectedCar].name);
+        if (mode == SceneView.MAP) scene.setContentDescription(World.TRACKS[track].name);
     }
 
-    private int avatarColor() { return suit == 0 ? World.PILOTS[pilot].color : World.COLORS[suit - 1]; }
-    private int vehicleColor() { return paint == 0 ? World.CARS[car].color : World.COLORS[paint - 1]; }
+    private World.Vehicle vehicle(int chassis) { return new World.Vehicle(chassis, wheels, motor, paint); }
 
     private static String colorName(int color) {
         return new String[]{"Origine", "Menthe", "Or", "Rose", "Bleu", "Prune", "Citron", "Blanc"}[color];
@@ -446,27 +564,25 @@ public final class GameActivity extends Activity {
         return String.format(Locale.FRANCE, "%.1f s", seconds);
     }
 
-    private void footer(String back, Runnable secondary, String next, Runnable primary) {
+    private Button footer(String back, Runnable secondary, String next, Runnable primary) {
         LinearLayout bar = row();
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(52));
         params.topMargin = dp(6);
         root.addView(bar, params);
         if (back != null) bar.addView(button(back, PANEL, TEXT, secondary), new LinearLayout.LayoutParams(dp(122), -1));
         bar.addView(new View(this), new LinearLayout.LayoutParams(0, 0, 1));
-        bar.addView(button(next, World.GOLD, BACKGROUND, primary), new LinearLayout.LayoutParams(-2, -1));
+        Button nextButton = button(next, World.GOLD, BACKGROUND, primary);
+        bar.addView(nextButton, new LinearLayout.LayoutParams(-2, -1));
+        return nextButton;
     }
 
-    private void addItem(LinearLayout row, World.Item item, int index, int active, int ownership, Runnable action) {
-        boolean unlocked = (ownership & (1 << index)) != 0;
-        option(row, item.name + (unlocked ? "" : "  ·  " + item.price), index == active, action);
-    }
-
-    private void option(LinearLayout row, String name, boolean active, Runnable action) {
+    private Button option(LinearLayout row, String name, boolean active, Runnable action) {
         Button button = button(name, active ? World.TEAL : 0xff2a3658, active ? BACKGROUND : TEXT, action);
         button.setSelected(active);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(44), 1);
         params.rightMargin = dp(4);
         row.addView(button, params);
+        return button;
     }
 
     private LinearLayout optionRow(LinearLayout parent) {
@@ -477,11 +593,12 @@ public final class GameActivity extends Activity {
         return options;
     }
 
-    private void addText(LinearLayout parent, String value, int size, int color) {
+    private TextView addText(LinearLayout parent, String value, int size, int color) {
         TextView text = label(value, size, color, false);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
         params.topMargin = dp(5);
         parent.addView(text, params);
+        return text;
     }
 
     private LinearLayout row() {
