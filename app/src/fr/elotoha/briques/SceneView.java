@@ -66,7 +66,7 @@ final class SceneView extends View {
     private World.Outfit outfit;
     private World.Vehicle vehicle;
     private boolean paused;
-    private World.Race race;
+    private World.Race race, ghost;
 
     SceneView(Context context) {
         super(context);
@@ -123,7 +123,10 @@ final class SceneView extends View {
         invalidate();
     }
 
-    void setRace(World.Race race) { this.race = race; }
+    void setRace(World.Race race, World.Race ghost) {
+        this.race = race;
+        this.ghost = ghost;
+    }
     void setPaused(boolean paused) {
         this.paused = paused;
         invalidate();
@@ -375,6 +378,9 @@ final class SceneView extends View {
                 }
             }
         }
+        if (ghost != null && race.seconds > 0 && !race.isOver()) {
+            drawGhost(c, (float) ghost.x - start, bottom, w);
+        }
         float x = (float) position - start;
         float y = bottom - (float) race.track.contactHeight(position);
         float pitch = (float) race.pitch;
@@ -409,6 +415,41 @@ final class SceneView extends View {
         }
     }
 
+    private void drawGhost(Canvas c, float x, float bottom, float width) {
+        if (x < -70 || x > width + 70) return;
+        float y = bottom - (float) (ghost.track.contactHeight(ghost.x) + ghost.airHeight());
+        float pitch = (float) ghost.pitch;
+        float pivot = ghost.airborne ? 0 : pitch >= 0 ? -39 : 40;
+        int glow = 0xbb64faff;
+        c.save();
+        c.translate(x, y);
+        c.rotate((float) -ghost.track.angle(ghost.x));
+        c.rotate(-pitch, pivot, 0);
+        for (int i = 0; i < 3; i++) {
+            float end = -67 - (float) Math.sin(ghost.seconds * 12 + i) * 9;
+            line(c, end, -25 - i * 5, -46, -25 - i * 5, 2, 0x8064faff);
+        }
+        fillRound(c, -54, -36, 55, -14, 6, 0x6664faff);
+        line(c, -53, -36, 54, -36, 2, glow);
+        line(c, -31, -36, -22, -54, 3, glow);
+        line(c, -22, -54, 11, -54, 3, glow);
+        line(c, 11, -54, 29, -36, 3, glow);
+        for (int axle = -39; axle <= 40; axle += 79) {
+            circle(c, axle, -15, 15, 0x99132340);
+            outline(c, axle, -15, 15, glow);
+            outline(c, axle, -15, 8, glow);
+            c.save();
+            c.rotate((float) ghost.x * 4, axle, -15);
+            line(c, axle - 7, -15, axle + 7, -15, 2, glow);
+            c.restore();
+        }
+        c.restore();
+        if (Math.abs(ghost.x - race.x) > 85) {
+            fillRound(c, x - 33, y - 93, x + 33, y - 77, 7, 0xdd132340);
+            centerText(c, "FANTÔME", x, y - 82, 10, World.TEAL);
+        }
+    }
+
     private void drawProgress(Canvas c, float w, float y) {
         float fill = 18 + (w - 36) * (float) (race.x / race.track.length);
         fillRound(c, 16, y, w - 16, y + 10, 5, 0xd5121930);
@@ -416,6 +457,15 @@ final class SceneView extends View {
         for (int i = 1; i < 4; i++) {
             float mark = 18 + (w - 36) * i / 4;
             circle(c, mark, y + 5, 2.1f, mark <= fill ? World.WHITE : 0xff8292ad);
+        }
+        if (ghost != null && race.seconds > 0 && !race.isOver()) {
+            float marker = 18 + (w - 36) * (float) (ghost.x / race.track.length);
+            circle(c, marker, y + 5, 5, INK);
+            circle(c, marker, y + 5, 3.5f, World.TEAL);
+            int gap = (int) Math.round(race.x - ghost.x);
+            String label = gap == 0 ? "À égalité" : Math.abs(gap) + (gap > 0 ? " m devant" : " m derrière");
+            fillRound(c, w - 136, y + 14, w - 16, y + 34, 9, 0xd5121930);
+            centerText(c, label, w - 76, y + 28, 11, gap >= 0 ? World.TEAL : World.WHITE);
         }
     }
 

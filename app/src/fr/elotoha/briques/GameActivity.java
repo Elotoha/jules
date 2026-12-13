@@ -33,7 +33,7 @@ public final class GameActivity extends Activity {
     static final int MUTED = 0xffbdc7e1;
     private static final int PILOT = 0, GARAGE = 1, MAP = 2, RACE = 3, FINISH = 4, LOADING = 5;
     private static final long OUTRO_MS = 1750, COUNTDOWN_MS = 2400;
-    private static final double STEP = 1.0 / 120;
+    private static final double STEP = World.Replay.STEP;
     private enum Drive { FRONT, REAR, BRAKE, THROTTLE }
     private static final String[] COLOR_NAMES = {"Origine", "Menthe", "Or", "Rose", "Bleu", "Prune", "Citron", "Blanc"};
 
@@ -69,6 +69,10 @@ public final class GameActivity extends Activity {
     private int medalPrize;
     private GameAudio audio;
     private World.Race race;
+    private World.Replay replay;
+    private int previousBest;
+
+    private String replayKey() { return "ghostV1_" + track; }
     private LinearLayout root, header;
     private TextView walletLabel, workshopSubtitle, vehicleStats;
     private TextView raceProgress, raceSpeed, raceWarning;
@@ -539,6 +543,13 @@ public final class GameActivity extends Activity {
             + "   ·   Argent ≤ " + time(selectedTrack.silverTime() / 1000.0);
         LinearLayout menu = workshop("Choisis un niveau", subtitle, SceneView.MAP);
         if (best > 0) addText(menu, "Record  " + time(best / 1000.0), 13, World.TEAL);
+        if (profile.contains(replayKey())) {
+            boolean visible = profile.getBoolean("showGhost", true);
+            option(optionRow(menu), visible ? "Fantôme activé" : "Fantôme désactivé", visible, () -> {
+                profile.edit().putBoolean("showGhost", !visible).apply();
+                showMap();
+            });
+        }
         scene.setMedal(bestMedal(track));
         addPreviewAction("Guide", this::showRacingGuide);
         Button selected = null;
@@ -590,6 +601,7 @@ public final class GameActivity extends Activity {
 
     private void startRace() {
         race = new World.Race(World.TRACKS[track], vehicle(car));
+        replay = new World.Replay(race, profile.getString(replayKey(), ""));
         raceEnd = 0;
         readyAt = SystemClock.uptimeMillis() + COUNTDOWN_MS;
         nextEngineUpdate = 0;
@@ -610,7 +622,7 @@ public final class GameActivity extends Activity {
 
         scene = new SceneView(this);
         updatePreview(SceneView.RACE);
-        scene.setRace(race);
+        scene.setRace(race, profile.getBoolean("showGhost", true) ? replay.ghost : null);
         scene.setRaceHudTop(dp(55));
         course.addView(scene, new FrameLayout.LayoutParams(-1, -1));
 
@@ -826,7 +838,7 @@ public final class GameActivity extends Activity {
         if (lastFrame != 0 && (race.seconds > 0 || gas || front || rear)) {
             raceStepRemainder += Math.min(0.13, (now - lastFrame) / 1000.0);
             while (raceStepRemainder >= STEP && !race.isOver()) {
-                race.step(STEP, gas, brake, front, rear);
+                replay.step(gas, brake, front, rear);
                 raceStepRemainder -= STEP;
             }
         }
@@ -891,8 +903,10 @@ public final class GameActivity extends Activity {
                 balance += medalPrize;
             }
             String key = "longBest" + track;
-            int best = profile.getInt(key, Integer.MAX_VALUE);
-            editor.putInt(key, Math.min(millis, best));
+            previousBest = profile.getInt(key, Integer.MAX_VALUE);
+            editor.putInt(key, Math.min(millis, previousBest));
+            String faster = replay.improvement();
+            if (faster != null) editor.putString(replayKey(), faster);
         }
         save(editor).apply();
         audio.play(race.finished ? GameAudio.Cue.WIN : GameAudio.Cue.ROLLOVER);
@@ -911,6 +925,14 @@ public final class GameActivity extends Activity {
         makeScreen(FINISH, "Arrivée", wallet());
         LinearLayout menu = workshop("Niveau terminé !", levelName(track) + "  ·  " + time(race.seconds), SceneView.CAR);
         scene.setMedal(raceMedal);
+        if (previousBest != Integer.MAX_VALUE) {
+            long delta = Math.round(race.seconds * 1000) - previousBest;
+            String gap = String.format(java.util.Locale.FRANCE, "%.3f s", Math.abs(delta) / 1000.0);
+            addText(menu, delta < 0 ? "Nouveau record !  −" + gap : delta == 0 ? "Record égalé !"
+                : "À " + gap + " du record", 15, delta <= 0 ? World.TEAL : TEXT);
+        } else if (profile.contains(replayKey())) {
+            addText(menu, "Fantôme enregistré ! Rejoue pour le défier.", 14, World.TEAL);
+        }
         addText(menu, "Médaille " + raceMedal.label + "   ·   +" + (race.reward() + medalPrize) + " pièces", 19, raceMedal.color);
         addText(menu, race.coins + " ramassées   ·   " + race.wheelCoins + " de levées   ·   "
             + race.stuntCoins + " de sauts   ·   " + race.bonus() + " d’arrivée", 13, MUTED);

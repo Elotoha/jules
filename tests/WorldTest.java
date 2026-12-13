@@ -4,6 +4,7 @@ public final class WorldTest {
     private static final double STEP = 1.0 / 60;
 
     public static void main(String[] args) {
+        assertReplay();
         assertControls();
         assertGravity();
         assertOutfits();
@@ -15,6 +16,35 @@ public final class WorldTest {
         assertMedals();
         int combinations = assertCompletable();
         System.out.printf("OK — commandes, levées avant/arrière, sauts, turbo, médailles, pièces et %d combinaisons véhicule/niveau.%n", combinations);
+    }
+
+    private static void assertReplay() {
+        for (int level = 0; level < World.TRACKS.length; level++) {
+            World.Race original = create(level, 0, 0, 0);
+            World.Replay first = new World.Replay(original, "");
+            for (int i = 0; i < 30000 && !original.isOver(); i++) {
+                first.step(true, i < 60, i >= 130 && i < 152, i >= 260 && i < 280);
+            }
+            String saved = first.improvement();
+            check(saved != null, "Premier parcours enregistré");
+            World.Replay replay = new World.Replay(create(level, 1, 1, 1), saved);
+            World.Race reference = create(level, 0, 0, 0);
+            for (int i = 0; i < saved.length() - 3; i++) {
+                reference.step(World.Replay.STEP, true, i < 60, i >= 130 && i < 152, i >= 260 && i < 280);
+                replay.step(false, true, false, false);
+                check(reference.x == replay.ghost.x && reference.pitch == replay.ghost.pitch
+                    && reference.airHeight() == replay.ghost.airHeight(), "Trajectoire fidèle");
+            }
+            check(replay.ghost.finished && replay.player.collected() == 0, "Fantôme indépendant");
+            for (int i = 0; i < 30000 && !replay.player.isOver(); i++) replay.step(true, false, false, false);
+            check(replay.player.finished && replay.improvement() == null, "Temps plus lent ignoré");
+            World.Replay fast = new World.Replay(create(level, 0, 0, 0), saved);
+            for (int i = 0; i < 30000 && !fast.player.isOver(); i++) fast.step(true, false, false, false);
+            check(fast.improvement() != null, "Meilleur temps remplacé");
+            World.Replay crash = new World.Replay(create(level, 0, 0, 0), saved);
+            for (int i = 0; i < 500 && !crash.player.isOver(); i++) crash.step(true, false, true, false);
+            check(crash.player.rolledOver && crash.improvement() == null, "Défaite ignorée");
+        }
     }
 
     private static void assertControls() {

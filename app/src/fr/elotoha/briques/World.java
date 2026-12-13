@@ -258,6 +258,57 @@ final class World {
             0, 0, 74, 112, -76, 108, 12, -95, 55, 103, -90)
     };
 
+    // One hexadecimal input mask per physics tick. Change the storage key
+    // when the simulation or track geometry changes.
+    static final class Replay {
+        static final double STEP = 1.0 / 120;
+        static final int LIMIT = 120 * 600;
+        final Race player;
+        final Race ghost;
+        private final String previous;
+        private final StringBuilder inputs = new StringBuilder();
+        private int tick;
+
+        Replay(Race player, String previous) {
+            this.player = player;
+            this.previous = previous;
+            Vehicle v = player.vehicle;
+            inputs.append((char) ('A' + v.chassis)).append((char) ('A' + v.wheels))
+                .append((char) ('A' + v.motor));
+            ghost = load(player.track, previous);
+        }
+
+        private static Race load(Track track, String data) {
+            if (data.length() <= 3 || data.length() > LIMIT + 3) return null;
+            int car = data.charAt(0) - 'A', wheels = data.charAt(1) - 'A', motor = data.charAt(2) - 'A';
+            if (car < 0 || car >= CARS.length || wheels < 0 || wheels >= WHEELS.length
+                    || motor < 0 || motor >= MOTORS.length) return null;
+            for (int i = 3; i < data.length(); i++) {
+                if (Character.digit(data.charAt(i), 16) < 0) return null;
+            }
+            return new Race(track, new Vehicle(car, wheels, motor, 0));
+        }
+
+        void step(boolean gas, boolean brake, boolean front, boolean rear) {
+            if (player.isOver()) return;
+            if (tick < LIMIT) {
+                int mask = (gas ? 1 : 0) | (brake ? 2 : 0) | (front ? 4 : 0) | (rear ? 8 : 0);
+                inputs.append(Character.forDigit(mask, 16));
+            }
+            if (ghost != null && tick + 3 < previous.length()) {
+                int mask = Character.digit(previous.charAt(tick + 3), 16);
+                ghost.step(STEP, (mask & 1) != 0, (mask & 2) != 0, (mask & 4) != 0, (mask & 8) != 0);
+            }
+            player.step(STEP, gas, brake, front, rear);
+            tick++;
+        }
+
+        String improvement() {
+            if (!player.finished || tick > LIMIT || (ghost != null && inputs.length() >= previous.length())) return null;
+            return inputs.toString();
+        }
+    }
+
     static final class Race {
         private static final double ROLLOVER_ANGLE = 87;
         private static final double FLIGHT_GRAVITY = 278;
