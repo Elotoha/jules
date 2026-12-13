@@ -4,7 +4,7 @@ Jeu Android de course en 2D et en vue de côté. Choisis un pilote, assemble un 
 
 ![Départ sur la Base Lunaire](docs/course-1.8.png)
 
-[Télécharger le ZIP de la version 1.8](releases/Briques-en-Piste-1.8.zip) et extraire l’APK si le téléchargement direct bloque.
+[Télécharger le ZIP de la version 1.9](releases/Briques-en-Piste-1.9.zip) et extraire l’APK si le téléchargement direct bloque.
 
 ## Installer le jeu
 
@@ -19,7 +19,7 @@ Dans le garage, choisis ton moteur et tes roues, puis un **Réglage**. Sport éq
 3. En bas à gauche, **Avant** et **Arrière** soulèvent les roues correspondantes. Quand tu roules au sol, la hauteur et la durée de la levée font monter le bonus. Relâche le bouton pour reposer les roues et le valider. Un retournement met fin à la course. Les pièces et les bonus déjà validés restent dans ton portefeuille.
 4. Prends de l’élan sur les tremplins bleus. La vitesse au décollage détermine la portée du saut. Les roues retrouvent leur motricité au contact du sol. Plus la réception est inclinée, plus tu perds de vitesse. Incline le véhicule avant le décollage puis corrige en vol avec le bouton opposé. Une figure suivie d’un atterrissage droit rapporte des pièces et un turbo. Garde **GAZ** enfoncé pour en profiter. Les figures en série augmentent le gain.
 5. Termine un niveau pour débloquer le suivant. L’arrivée donne une médaille de bronze, d’argent ou d’or selon ton chrono. Le menu des niveaux affiche les objectifs et tes médailles. Une médaille améliorée crédite les pièces supplémentaires une seule fois.
-6. Rejoue un circuit pour défier le fantôme de ta meilleure course enregistrée depuis la version 1.8. Le point turquoise indique sa position. Le bouton **Fantôme** du menu des niveaux masque ou affiche le rival. Le jeu conserve les anciens records et enregistre localement les courses terminées en dix minutes maximum.
+6. Rejoue un circuit pour défier le fantôme de ta meilleure course enregistrée depuis la version 1.9. Le point turquoise indique sa position. Le bouton **Fantôme** du menu des niveaux masque ou affiche le rival. Le jeu conserve les anciens records et enregistre localement les courses terminées en dix minutes maximum.
 7. Les six circuits mesurent de 12,5 à 18,2 km et traversent la Base Lunaire, le Temple des Nuages, la Mégapole Atlas, le Canyon Solaire, le Glacier Boréal et la Fonderie Volcanique. Utilise tes pièces pour débloquer des pilotes et des châssis.
 
 ## Réussir les passages difficiles
@@ -27,12 +27,14 @@ Dans le garage, choisis ton moteur et tes roues, puis un **Réglage**. Sport éq
 La barre sous le nom de l’obstacle montre son ouverture actuelle ou la vitesse acquise devant un ravin. Les indications « Passe » et « Démarre » estiment le passage en supposant que tu accélères. Les pentes et les turbos peuvent changer ton temps d’approche.
 
 - **Marteau** — garde une marge pour le freinage et passe quand la tête remonte.
-- **Porte** — à 450 m, la voiture déclenche le cycle. Avance jusqu’au capteur puis freine pour laisser le temps à la porte de se lever.
+- **Porte** — à 450 m, la voiture déclenche le cycle. Avance jusqu’au capteur puis freine pour laisser le temps à la porte de se lever. Un frottement ralentit la voiture. Un choc frontal à 68 ou moins au compteur permet de repartir après l’arrêt. À grande vitesse, la carrosserie vole en briques.
 - **Ravin** — vise au moins 220 au compteur au départ du tremplin. Si l’élan manque, recule avant le bord. Les roues en l’air ne permettent plus d’accélérer.
 - **Pont à bascule** — prends suffisamment de recul et vise le moment où le bord du pont est relevé. La hauteur de sortie change la trajectoire.
 - **Pièces** — passe à leur hauteur. Une levée ou un saut permet d’atteindre les plus hautes. Repasser au même endroit ne donne jamais deux fois la même pièce dans une course.
 
-Les circuits proposent de cinq à dix obstacles chacun et une musique originale par circuit. Le moteur tourne au ralenti à l’arrêt. La pause suspend la musique et le moteur.
+Sur les crêtes, la vitesse et la courbure de la piste déterminent si les roues quittent le sol. Après le décollage, la voiture conserve son élan et retombe sous l’effet de la gravité.
+
+Les circuits proposent de cinq à dix obstacles chacun et une musique originale stéréo de 32 mesures par circuit. Le moteur tourne au ralenti à l’arrêt. La pause suspend la musique et le moteur.
 
 Le jeu enregistre sur l’appareil tes tenues, tes achats, tes pièces, les niveaux débloqués, tes meilleurs temps et tes médailles.
 

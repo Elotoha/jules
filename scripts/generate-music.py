@@ -1,4 +1,4 @@
-"""Render original 16-bar race loops with Python, NumPy and FFmpeg."""
+"""Render original 32-bar stereo race loops with Python, NumPy and FFmpeg."""
 from pathlib import Path
 import subprocess
 import numpy as np
@@ -20,17 +20,25 @@ def render(index, score):
     bpm, tonic, roots, melody, accents = score
     rng = np.random.default_rng(180 + index)
     step = 15 / bpm
-    mix = np.zeros(round(RATE * step * 256))
+    mix = np.zeros(round(RATE * step * 512))
 
-    def put(pos, samples):
+    drums = np.zeros_like(mix)
+    duck = np.ones_like(mix)
+
+    def put(pos, samples, bus=mix):
         start = round(pos * step * RATE) % len(mix)
         length = min(len(samples), len(mix) - start)
-        mix[start:start + length] += samples[:length]
-        mix[:len(samples) - length] += samples[length:]
+        bus[start:start + length] += samples[:length]
+        bus[:len(samples) - length] += samples[length:]
 
     def synth(pos, pitch, duration, volume, voice):
         t = np.arange(round(duration * step * RATE)) / RATE
         a = 2*np.pi*440 * 2**((pitch - 69) / 12) * t
+        if voice == 'pad':
+            signal = np.sin(a) + .62*np.sin(a*1.004) + .33*np.sin(a*1.998)
+            env = np.sin(np.pi*t/t[-1])**.8
+            put(pos, volume*signal*env)
+            return
         if voice == 'bass':
             signal = np.tanh(1.7*np.sin(a) + .52*np.sin(2*a) + .4*np.sin(3*a)*np.exp(-14*t))
         elif voice == 'chord':
@@ -42,43 +50,77 @@ def render(index, score):
         env *= np.exp(-t*(4 if voice == 'lead' else 1.6))
         put(pos, volume*signal*env)
 
-    for bar in range(16):
+    # First hook, breakdown, rebuild, second hook with an answering phrase.
+    for bar in range(32):
         start = bar*16
         offset = roots[bar%4]
         root = tonic + offset
         third = 3 if offset in (0, 5, -5) else 4
+        breakdown = 8 <= bar < 12
+        build = 12 <= bar < 16
+        chorus = 16 <= bar < 24 or bar >= 28
+        for interval in (0, third, 7, 14):
+            synth(start-1, root+12+interval, 18, .078 if breakdown else .045, 'pad')
+        if bar in (7, 15, 27, 31):
+            t = np.linspace(0, 1, round(16*step*RATE))
+            sweep = np.diff(rng.normal(size=len(t)+1))*.058*t**3
+            put(start, sweep + .095*t*t*np.sin(2*np.pi*16*step*(170*t+395*t*t)), drums)
+        if bar in (0, 16, 28):
+            t = np.arange(RATE)/RATE
+            put(start, .11*np.diff(rng.normal(size=len(t)+1))*np.exp(-5*t), drums)
         for n in range(16):
             pos = start+n
             kicks = ([0, 4, 8, 12], [0, 4, 8, 11, 12], [0, 6, 10], [0, 3, 8, 11], [0, 7, 10], [0, 6, 10, 15])[index]
-            if n in kicks:
+            if n in kicks and (not breakdown or n == 0) and not (bar in (15, 31) and n >= 12):
+                slot = round(pos*step*RATE)
+                release = np.arange(round(.16*RATE))/RATE
+                gain = 1 - .54*np.exp(-release*19)
+                dst = duck[slot:slot+len(gain)]
+                dst[:] = np.minimum(dst, gain[:len(dst)])
                 t = np.arange(7300)/RATE
-                put(pos, .89*np.sin(2*np.pi*(51*t+2.7*(1-np.exp(-58*t))))*np.exp(-17*t))
-            if n in (4, 12) or (bar%4 == 3 and n in (14, 15)):
+                put(pos, .89*np.sin(2*np.pi*(51*t+2.7*(1-np.exp(-58*t))))*np.exp(-17*t), drums)
+            roll = (build and n % (4 if bar < 14 else 2) == 0) or (bar % 8 == 7 and n >= 13)
+            if (not breakdown and n in (4, 12)) or roll:
                 t = np.arange(5500)/RATE
                 noise = rng.normal(size=len(t))
-                put(pos, (.28*noise+.32*np.sin(2*np.pi*192*t))*np.exp(-28*t))
-            if n%2 == 0 or bar%4 == 3:
+                drum = (.23*noise+.36*np.sin(2*np.pi*192*t))*np.exp(-28*t)
+                put(pos, drum*(.45+.03*n if roll else 1), drums)
+            if (not breakdown and n%2 == 0) or bar%4 == 3:
                 t = np.arange(3400)/RATE
-                put(pos, .075*np.diff(rng.normal(size=len(t)+1))*np.exp(-(36 if n%4 == 2 else 92)*t))
-            if n in (0, 3, 6, 8, 10, 14):
+                put(pos, .075*np.diff(rng.normal(size=len(t)+1))*np.exp(-(36 if n%4 == 2 else 92)*t), drums)
+            if n in ((0, 8) if breakdown else (0, 3, 6, 8, 10, 14)):
                 synth(pos, root-12+(12 if n in (3, 10) else 0), 1.85, .42, 'bass')
-            if n in (2, 6, 10, 14):
+            if not breakdown and n in (2, 6, 10, 14):
                 for interval in (0, third, 7):
                     synth(pos, root+12+interval, 1.35, .074, 'chord')
-            if n in accents and bar not in (7, 8):
+            if n in accents and bar not in (7, 8, 15, 31) and not build:
                 pitch = tonic + melody[(accents.index(n)+bar*2)%8]
                 if bar%4 == 3 and n >= 12:
                     pitch = tonic+12
-                synth(pos, pitch, 1.76, .23, 'lead')
+                if 9 <= bar <= 11 or 24 <= bar < 28:
+                    pitch = root + 12 + (0, third, 7, 12, 14, 12, 7, third)[accents.index(n)]
+                elif chorus and n >= 8:
+                    pitch = tonic + melody[(7-accents.index(n)+bar)%8]
+                synth(pos, pitch, 2.8 if breakdown else 1.76, .23, 'lead')
+                if chorus and n in (0, 8):
+                    synth(pos, pitch-12, 3, .11, 'chord')
                 synth(pos+3, pitch, 1.5, .054, 'lead')
-            if bar >= 8 and n%2:
+            if (build or chorus) and n%2:
                 synth(pos, root+24+[0, third, 7, 12][(n//2)%4], .85, .085, 'lead')
-    audio = (.72*np.tanh(mix*1.48)).astype('<f4')
+    # Keep the low end and drum transients centred. Offset quiet reflections
+    # to either side, wrapping them around the musical loop.
+    dry = mix*duck + drums
+    stereo = []
+    for beats in ((2, 5, 9), (3, 7, 11)):
+        room = sum(g*np.roll(mix, round(delay*step*RATE))
+                   for g, delay in zip((.15, .09, .055), beats))
+        stereo.append(.70*np.tanh((dry + room*duck)*1.48))
+    audio = np.column_stack(stereo).astype('<f4')
     # Headroom for Vorbis reconstruction and a short de-click at the loop point.
-    audio[:64] *= np.linspace(0, 1, 64)
-    audio[-128:] *= np.linspace(1, 0, 128)
-    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(RATE), '-ac', '1',
-                    '-i', '-', '-c:a', 'libvorbis', '-q:a', '3', str(RAW/f'circuit_{index}.ogg')],
+    audio[:64] *= np.linspace(0, 1, 64)[:, None]
+    audio[-128:] *= np.linspace(1, 0, 128)[:, None]
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(RATE), '-ac', '2',
+                    '-i', '-', '-c:a', 'libvorbis', '-q:a', '4', str(RAW/f'circuit_{index}.ogg')],
                    input=audio.tobytes(), check=True)
 
 

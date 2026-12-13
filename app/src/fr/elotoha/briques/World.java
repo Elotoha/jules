@@ -465,7 +465,11 @@ final class World {
         int stuntCoins;
         int lastTrickBonus;
         boolean airborne;
-        boolean trickAttempt;
+        boolean crestFlight;
+        double doorImpact;
+        double lastScrape = -10;
+        private static final double CREST_GRAVITY = 460;
+        boolean trickAttempt, manualLaunch;
         boolean finished;
         boolean rolledOver;
 
@@ -483,7 +487,11 @@ final class World {
             boost = Math.max(0, boost - dt);
             double speedBefore = speed;
             updateSpeed(dt, throttle, brake);
-            double nextX = clamp(x + speed * dt, 70, track.length);
+            if (!airborne) leaveCrest();
+            // The speedometer measures speed along the surface. In flight speed
+            // holds only the horizontal component, independent of the road below.
+            double grade = airborne ? 0 : track.slope(x);
+            double nextX = clamp(x + speed * dt / Math.sqrt(1 + grade * grade), 70, track.length);
             if (nextX <= 70 && speed < 0) speed = 0;
             while (nextRamp > 0 && nextX < track.ramps[nextRamp - 1]) nextRamp--;
             updatePitch(dt, throttle && !brake, brake, liftFront, liftRear, speedBefore, nextX);
@@ -565,7 +573,22 @@ final class World {
                 } else {
                     if (o.kind == Hazard.DOOR && triggered[i] < 0 && d <= 450) triggered[i] = seconds;
                     double height = 67 + 65 * Math.abs(Math.sin(Math.toRadians(pitch))) + airHeight();
-                    if (Math.abs(d) < (o.kind == Hazard.PRESS ? 76 : 58) && opening(i) * 154 < height) {
+                    double overlap = height - opening(i) * 154;
+                    if (overlap <= 0) continue;
+                    if (o.kind == Hazard.PRESS && Math.abs(d) < 76) failure = o.kind;
+                    if (o.kind != Hazard.DOOR || Math.abs(d) >= 58) continue;
+                    if (overlap <= 10) {
+                        // A grazing contact costs speed once, even at 120 Hz.
+                        if (seconds - lastScrape > .35) {
+                            speed *= .84;
+                            lastScrape = seconds;
+                        }
+                    } else if (Math.abs(d) >= 45 && Math.abs(speed) <= 68 && !airborne) {
+                        if (Math.abs(speed) > 10) lastScrape = seconds;
+                        x = o.x - Math.copySign(58.1, d);
+                        speed = 0;
+                    } else {
+                        doorImpact = speed;
                         failure = o.kind;
                     }
                 }
@@ -654,18 +677,48 @@ final class World {
             pitch += pitchVelocity * dt - groundChange * (0.18 + speed / 1050);
         }
 
+        private void leaveCrest() {
+            if (speed < 100 || seconds - lastLandingTime < .075 || bridgeAt(x) >= 0) return;
+            if (nextRamp < track.ramps.length && track.ramps[nextRamp] - x < 85) return;
+            // Estimate the tangent and curvature of the path of the axle midpoint.
+            // A convex crest cannot pull the vehicle down faster than free fall.
+            double h = track.contactHeight(x);
+            double left = track.contactHeight(x - 10), right = track.contactHeight(x + 10);
+            double curvature = (left - 2*h + right) / 100;
+            if (curvature >= 0) return;
+            double slope = (right - left) / 20;
+            double vx = speed / Math.sqrt(1 + slope*slope);
+            if (-curvature * vx * vx <= CREST_GRAVITY) return;
+            // Ignore tiny undulations that would put the wheels back down immediately.
+            double vy = slope * vx;
+            double ahead = .14;
+            if (h + vy*ahead - .5*CREST_GRAVITY*ahead*ahead
+                    < track.contactHeight(x + vx*ahead) + 2) return;
+            speed = vx;
+            verticalSpeed = vy;
+            altitude = h;
+            launchAngle = Math.toDegrees(Math.atan(slope));
+            flightSeconds = 0;
+            manualLaunch = wheelDirection != 0;
+            trickAttempt = manualLaunch && Math.abs(pitch) >= 25;
+            crestFlight = airborne = true;
+            jumps++;
+        }
+
         private void updateFlight(double dt, double nextX) {
             if (airborne) {
                 flightSeconds += dt;
-                verticalSpeed -= FLIGHT_GRAVITY * dt;
-                altitude += verticalSpeed * dt;
-                if (Math.abs(pitch) >= 25) trickAttempt = true;
-                if (altitude <= track.contactHeight(nextX)) land();
+                double gravity = crestFlight ? CREST_GRAVITY : FLIGHT_GRAVITY;
+                altitude += (verticalSpeed - .5 * gravity * dt) * dt;
+                verticalSpeed -= gravity * dt;
+                if (manualLaunch && Math.abs(pitch) >= 25) trickAttempt = true;
+                if (altitude <= track.contactHeight(nextX)) land(nextX);
             }
             while (nextRamp < track.ramps.length && track.ramps[nextRamp] <= nextX) {
                 double lip = track.ramps[nextRamp++];
                 int bridge = bridgeAt(lip);
                 if (lip > x && !airborne && speed >= 103) {
+                    crestFlight = false;
                     airborne = true;
                     altitude = track.contactHeight(nextX) + 4;
                     launchAngle = track.angle(nextX);
@@ -677,17 +730,26 @@ final class World {
                         verticalSpeed = (46 + height * 2.7 + .13 * speed) * vehicle.setup.impulse;
                     }
                     flightSeconds = 0;
-                    trickAttempt = wheelDirection != 0 && Math.abs(pitch) >= 25;
+                    manualLaunch = wheelDirection != 0;
+                    trickAttempt = manualLaunch && Math.abs(pitch) >= 25;
                     jumps++;
                 }
             }
         }
 
-        private void land() {
+        private void land(double nextX) {
             airborne = false;
             lastLandingTime = seconds;
             double angle = Math.abs(pitch);
-            landingImpact = clamp((-verticalSpeed + speed * track.slope(x)) / 230 + angle / 100, 0.2, 1);
+            double grade = track.slope(nextX);
+            double normal = Math.sqrt(1 + grade * grade);
+            double impact = (speed * grade - verticalSpeed) / normal;
+            landingImpact = clamp(impact / 230 + angle / 100, .2, 1);
+            if (crestFlight) {
+                double tangent = (speed + grade * verticalSpeed) / normal;
+                speed = clamp(tangent, speed * .68, Math.hypot(speed, verticalSpeed));
+                crestFlight = false;
+            }
             if (angle > 60 + vehicle.armor * 0.9) {
                 pitch = Math.copySign(ROLLOVER_ANGLE, pitch);
                 return;
@@ -761,6 +823,10 @@ final class World {
                 return bridge < 0 ? road : Math.toDegrees(Math.atan(deck(bridge) / 150));
             }
             double arc = launchAngle * Math.exp(-flightSeconds * 4) + verticalSpeed * 0.07;
+            if (crestFlight) {
+                double trajectory = Math.toDegrees(Math.atan2(verticalSpeed, speed));
+                arc = trajectory * .78 + launchAngle * .22;
+            }
             return road + (arc - road) * flightBlend();
         }
 

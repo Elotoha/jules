@@ -417,15 +417,26 @@ final class SceneView extends View {
         drawTrackParticles(c, x, y - rise, y);
         c.save();
         c.translate(x, y - rise);
-        if (race.failure == World.Hazard.PRESS || race.failure == World.Hazard.DOOR) {
+        if (race.failure == World.Hazard.PRESS) {
             c.scale(1 + .21f * outroProgress, Math.max(.22f, 1 - 4 * outroProgress));
         }
         c.rotate((float) -race.bodyAngle(position));
         c.rotate(-pitch, pivot, 0);
         double carTime = race.seconds + outroProgress;
         if (carTime == 0 && !paused) carTime = (SystemClock.uptimeMillis() % 6000) / 1000.0;
-        drawCar(c, 0, 0, (float) position * 4, race.isOver() && !race.finished ? 0 : 100, carTime);
+        boolean shattered = race.failure == World.Hazard.DOOR;
+        if (!shattered) {
+            drawCar(c, 0, 0, (float) position * 4, race.isOver() && !race.finished ? 0 : 100, carTime);
+        }
         c.restore();
+        if (shattered) drawDebris(c, x, y-rise, bottom);
+        else if (race.seconds - race.lastScrape < .28) {
+            float age = (float) ((race.seconds - race.lastScrape) / .28);
+            for (int i = 0; i < 9; i++) {
+                float dx = age * (15+i*6), dy = age * (i*8-40);
+                line(c, x+58-dx, y-44+dy, x+65-dx, y-44+dy*.9f, 2, World.GOLD);
+            }
+        }
 
         drawProgress(c, w, hudTop);
         if (race.isOver()) drawRaceOutro(c, w, h, x, y, hudTop + 22);
@@ -434,6 +445,58 @@ final class SceneView extends View {
         if (paused) {
             box(c, 0, 0, w, h, 0xad101528);
             centerText(c, "Course en pause", w / 2, h / 2, 29, World.WHITE);
+        }
+    }
+
+    private void drawDebris(Canvas c, float x, float y, float bottom) {
+        float t = outroProgress * 1.75f;
+        float force = Math.min(1, .32f + Math.abs((float) race.doorImpact)/500);
+        float direction = race.doorImpact < 0 ? -1 : 1;
+        if (t < .25f) {
+            float radius = 24 + 270*t;
+            float hit = x + 53*direction;
+            finish(c, halo, hit-radius, y-34-radius, hit+radius, y-34+radius, 0);
+            outline(c, hit, y-34, radius, alpha(World.GOLD, (int)(240*(1-4*t))));
+        }
+        // Stable per-piece velocities. Solve each bounce from its contact time
+        // so the same animation works at every display refresh rate.
+        for (int i = 0; i < 28; i++) {
+            boolean tire = i < 2;
+            float size = tire ? wheelRadius() : 5;
+            float origin = tire ? -39 + 79*i : i%7 * 16 - 48;
+            float vx = direction * (tire ? (i == 0 ? -166 : 114) : (i*137 % 346) - 234) * force;
+            float vy = (130 + i*79 % 275) * force;
+            float startY = y - (tire ? size : 19 + i%4*10);
+            float dx = origin + vx * (1-(float)Math.exp(-t));
+            float floor = ground(bottom, race.x+dx) - size;
+            float gravity = 990;
+            float drop = Math.max(0, floor-startY);
+            float impact = (float)Math.sqrt(vy*vy+2*gravity*drop);
+            float age = t - (vy+impact)/gravity;
+            float py = startY-vy*t+.5f*gravity*t*t;
+            if (age >= 0) {
+                float rebound = impact * (tire ? .56f : .38f);
+                for (int bounce=0; bounce<3 && age > 2*rebound/gravity; bounce++) {
+                    age -= 2*rebound/gravity;
+                    rebound *= .44f;
+                }
+                py = Math.min(floor, floor-rebound*age+.5f*gravity*age*age);
+            }
+            if (tire) {
+                wheel(c, x+dx, py, vx*t*4, size);
+                continue;
+            }
+            c.save();
+            c.translate(x+dx, py);
+            c.rotate((vx*5 + 150)*Math.min(t, 1.14f));
+            int color = i%4 == 0 ? STEEL : i%4 == 1 ? outfit.color : vehicle.color;
+            float half = i%3 == 0 ? 6 : 9;
+            fillRound(c, -half, -4, half, 5, 1, color);
+            box(c, -half, 2, half, 5, mix(color, INK, .52f));
+            box(c, -half+2, -7, -half+6, -4, color);
+            if (half > 6) box(c, half-6, -7, half-2, -4, color);
+            line(c, -half, -4, half, -4, 1, World.WHITE);
+            c.restore();
         }
     }
 

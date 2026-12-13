@@ -4,6 +4,8 @@ public final class WorldTest {
     private static final double STEP = 1.0 / 60;
 
     public static void main(String[] args) {
+        assertCrests();
+        assertDoorImpacts();
         assertObstacles();
         assertReverse();
         assertReplay();
@@ -101,6 +103,58 @@ public final class WorldTest {
         check(retry.nextRamp == 0 && retry.speed < 0, "Tremplin réarmé");
         for (int i=0; i<310; i++) retry.step(dt, true, false, false, false);
         check(retry.jumps > 0, "Recul puis reprise d’élan pour sauter");
+    }
+
+    private static void assertCrests() {
+        for (int level = 0; level < World.TRACKS.length; level++) {
+            for (double dt : new double[]{STEP, World.Replay.STEP}) {
+                World.Race fast = create(level, 0, 0, 0);
+                double summit = fast.track.ramps[5] - 518;
+                fast.x = summit - 270;
+                fast.nextRamp = 5;
+                fast.speed = 340;
+                fast.airborne = true;
+                fast.altitude = fast.track.contactHeight(fast.x) + 6;
+                fast.verticalSpeed = -140;
+                double peak = 0;
+                for (int i = 0; i < 600 && fast.x < summit + 460; i++) {
+                    fast.step(dt, true, false, false, false);
+                    peak = Math.max(peak, fast.airHeight());
+                }
+                check(fast.jumps > 0 && peak > 70 && !fast.airborne && fast.lastLandingTime > 1,
+                    "Après une réception au pied de la côte, l’élan doit porter au-delà du sommet " + level);
+                World.Race slow = create(level, 0, 0, 0);
+                slow.nextRamp = 5;
+                slow.x = summit - 22;
+                slow.speed = 80;
+                while (slow.x < summit + 35 && slow.speed > 0) slow.step(dt, false, false, false, false);
+                check(slow.x > summit && slow.jumps == 0, "Passage lent sans décollage artificiel");
+            }
+        }
+    }
+
+    private static void assertDoorImpacts() {
+        World.Race r = create(0, 0, 0, 0);
+        int gate = 2;
+        double edge = r.track.obstacles[gate].x - 58;
+        r.x = edge - .2;
+        r.speed = 56;
+        r.step(World.Replay.STEP, false, false, false, false);
+        check(!r.isOver() && r.speed == 0 && r.x <= edge, "Petit choc absorbé devant la porte");
+        for (int i=0; i<350; i++) r.step(World.Replay.STEP, true, false, false, false);
+        check(!r.isOver() && r.x > edge + 120, "Reprise à l’ouverture");
+        World.Race hard = create(0, 0, 0, 0);
+        hard.x = edge - 1;
+        hard.speed = 270;
+        hard.step(World.Replay.STEP, false, false, false, false);
+        check(hard.failure == World.Hazard.DOOR && hard.doorImpact > 260, "Impact violent sur la porte");
+        World.Race scrape = create(0, 0, 0, 0);
+        scrape.x = edge - 1;
+        scrape.speed = 270;
+        scrape.triggered[gate] = 0;
+        scrape.seconds = 1.45 + .033 * scrape.track.obstacles[gate].period;
+        scrape.step(World.Replay.STEP, false, false, false, false);
+        check(!scrape.isOver() && scrape.speed < 240 && scrape.lastScrape > 0, "Frottement toléré");
     }
 
     private static void assertObstacles() {
@@ -282,7 +336,7 @@ public final class WorldTest {
         double height = 0;
         for (int i = 0; i < 1800 && race.tricks < 2 && !race.isOver(); i++) {
             boolean tilt = !race.airborne && race.nextRamp < race.track.ramps.length
-                && race.track.ramps[race.nextRamp] - race.x < race.speed * 0.55;
+                && (race.track.ramps[race.nextRamp] - race.x < race.speed * 0.55 || (race.x > 1250 && race.x < 1610));
             race.step(STEP, true, false, tilt, false);
             height = Math.max(height, race.airHeight());
         }

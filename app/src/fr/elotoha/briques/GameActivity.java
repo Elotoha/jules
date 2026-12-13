@@ -72,7 +72,7 @@ public final class GameActivity extends Activity {
     private World.Replay replay;
     private int previousBest;
 
-    private String replayKey() { return "ghostV4_" + track; }
+    private String replayKey() { return "ghostV5_" + track; }
     private LinearLayout root, header;
     private TextView walletLabel, workshopSubtitle, vehicleStats;
     private TextView raceProgress, raceSpeed, raceWarning;
@@ -924,7 +924,7 @@ public final class GameActivity extends Activity {
             if (faster != null) editor.putString(replayKey(), faster);
         }
         save(editor).apply();
-        audio.play(race.finished ? GameAudio.Cue.WIN : GameAudio.Cue.ROLLOVER);
+        audio.play(race.finished ? GameAudio.Cue.WIN : race.failure == World.Hazard.DOOR ? GameAudio.Cue.SHATTER : GameAudio.Cue.ROLLOVER);
     }
 
     private void showRaceResult() {

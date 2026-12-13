@@ -111,3 +111,15 @@ if __name__ == "__main__":
     EXHAUST = exhaust_loop()
     write("race_engine", 2, engine)
     write("car_ignition", 1.43, ignition)
+
+    # Short impact followed by the staggered clatter of loose bricks.
+    rng = Random(19)
+    taps = [(rng.uniform(.02, .86), rng.uniform(460, 1620)) for _ in range(32)]
+    def shatter(t):
+        thump = exp(-21*t) * (.65*sin(2*pi*94*t) + .47*rng.uniform(-1,1))
+        for onset, freq in taps:
+            dt = t-onset
+            if 0 <= dt < .08:
+                thump += .35*(1-onset)*exp(-85*dt)*sin(2*pi*freq*dt)
+        return tanh(thump)
+    write("race_shatter", 1, shatter)
