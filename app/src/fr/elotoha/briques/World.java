@@ -322,6 +322,8 @@ final class World {
         double altitude;
         double verticalSpeed;
         double flightSeconds;
+        double launchAngle;
+        double landingImpact;
         double boost;
         double lastTrickTime = -10;
         double lastLandingTime = -10;
@@ -382,31 +384,44 @@ final class World {
             boolean powering = throttle && !brake;
             // Under power, the gearbox keeps enough torque to climb every grade on the courses.
             if (powering) gravity = Math.max(gravity, -vehicle.acceleration * 0.72);
-            double drive = brake ? (airborne ? -76 : -340) : powering ? vehicle.acceleration : 0;
-            if (powering && airborne) drive *= 0.34;
-            if (powering && boost > 0) drive += 66;
-            double resistance = airborne ? 2 + speed * 0.022 : 6 + speed * 0.045;
-            double limit = vehicle.topSpeed + Math.max(0, -grade * 38);
-            if (boost > 0 && !brake) limit += 57;
-            speed = clamp(speed + (drive + gravity - resistance) * dt, 0, limit);
+            // Once launched, the wheels cannot supply traction or stop the car.
+            if (airborne) {
+                speed = Math.max(0, speed - (2 + speed * 0.022) * dt);
+                return;
+            }
+            double cruise = vehicle.topSpeed + (boost > 0 ? 57 : 0);
+            double drive = brake ? -340 : powering ? vehicle.acceleration + (boost > 0 ? 66 : 0) : 0;
+            double resistance = 6 + speed * 0.045;
+            // Keep downhill and turbo momentum. Ease off engine torque near cruise
+            // and dissipate excess speed through drag instead of clipping it.
+            if (powering) {
+                double powerFraction = clamp((cruise - speed) / 18, 0, 1);
+                drive = resistance + (drive - resistance) * powerFraction;
+            }
+            double drag = Math.max(0, speed - cruise) * 1.65;
+            speed = Math.max(0, speed + (drive + gravity - resistance - drag) * dt);
         }
 
         private void updatePitch(double dt, boolean powering, boolean brake, boolean liftFront,
                                  boolean liftRear, double speedBefore, double nextX) {
-            double groundChange = track.angle(nextX) - track.angle(x);
+            double groundChange = airborne ? 0 : track.angle(nextX) - track.angle(x);
             double response = 6.2 + vehicle.grip * 0.026 + vehicle.armor * 0.08;
             if (liftFront != liftRear) {
-                double wheelTorque = airborne ? 124 : 77;
-                if (liftRear) wheelTorque = -wheelTorque;
-                pitchVelocity += (wheelTorque - pitchVelocity) * 6 * dt;
+                int direction = liftFront ? 1 : -1;
+                // Fine control near the balance point, faster rotation past it.
+                double angle = pitch * direction;
+                double rate = airborne ? 114 : 70 - 23 * clamp((angle - 15) / 25, 0, 1)
+                    + 58 * clamp((angle - 48) / 30, 0, 1);
+                double control = pitchVelocity * direction < 0 ? 14 : 9;
+                pitchVelocity += (direction * rate - pitchVelocity) * (1 - Math.exp(-control * dt));
             } else {
                 double acceleration = (speed - speedBefore) / dt;
-                double wheelie = powering && !airborne ? clamp(acceleration * 0.21, 0, 19) : 0;
+                double wheelie = powering && !airborne ? clamp(acceleration * 0.18, 0, 16) : 0;
                 double brakingDip = brake && speed > 0 && !airborne ? 5 : 0;
-                pitchVelocity += ((wheelie - brakingDip - pitch) * (airborne ? 29 : 24)
-                    - pitchVelocity * response) * dt;
+                double spring = airborne ? 34 : 24;
+                pitchVelocity += ((wheelie - brakingDip - pitch) * spring - pitchVelocity * response) * dt;
             }
-            pitch += pitchVelocity * dt - groundChange * (0.25 + speed / 650);
+            pitch += pitchVelocity * dt - groundChange * (0.18 + speed / 1050);
         }
 
         private void updateFlight(double dt, double nextX, boolean leaning) {
@@ -422,7 +437,8 @@ final class World {
                 if (lip > x && !airborne && speed >= 103) {
                     airborne = true;
                     altitude = track.contactHeight(nextX) + 4;
-                    verticalSpeed = 72 + Math.min(87, speed * 0.35);
+                    launchAngle = track.angle(nextX);
+                    verticalSpeed = 60 + Math.min(112, (speed - 103) * 0.88);
                     flightSeconds = 0;
                     trickAttempt = false;
                     jumps++;
@@ -434,6 +450,7 @@ final class World {
             airborne = false;
             lastLandingTime = seconds;
             double angle = Math.abs(pitch);
+            landingImpact = clamp((-verticalSpeed + speed * track.slope(x)) / 230 + angle / 100, 0.2, 1);
             if (angle > 60 + vehicle.armor * 0.9) {
                 pitch = Math.copySign(ROLLOVER_ANGLE, pitch);
                 return;
@@ -450,7 +467,8 @@ final class World {
                 }
             } else {
                 streak = 0;
-                speed *= 0.77;
+                double severity = clamp((angle - 21) / 45, 0, 1);
+                speed *= 1 - severity * (0.24 + landingImpact * 0.15);
             }
         }
 
@@ -490,6 +508,20 @@ final class World {
 
         int wheelBonus() {
             return (int) Math.round(wheelSeconds * 5 + wheelHeightIntegral * 0.21 + wheelPeak * 0.16);
+        }
+
+        // Blend from the grounded axle pivot to rotation about the centre
+        // in free flight, then align with the landing slope on approach.
+        double flightBlend() {
+            double t = clamp((airHeight() - 4) / 32, 0, 1);
+            return t * t * (3 - 2 * t);
+        }
+
+        double bodyAngle(double position) {
+            double road = track.angle(position);
+            if (!airborne) return road;
+            double arc = launchAngle * Math.exp(-flightSeconds * 4) + verticalSpeed * 0.07;
+            return road + (arc - road) * flightBlend();
         }
 
         double airHeight() { return airborne ? Math.max(0, altitude - track.contactHeight(x)) : 0; }

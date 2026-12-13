@@ -72,7 +72,7 @@ public final class GameActivity extends Activity {
     private World.Replay replay;
     private int previousBest;
 
-    private String replayKey() { return "ghostV1_" + track; }
+    private String replayKey() { return "ghostV2_" + track; }
     private LinearLayout root, header;
     private TextView walletLabel, workshopSubtitle, vehicleStats;
     private TextView raceProgress, raceSpeed, raceWarning;
@@ -592,7 +592,7 @@ public final class GameActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Réussir un saut")
             .setMessage("Prends de l’élan sur les tremplins bleus. Une fois en l’air, incline le véhicule avec un bouton de gauche, puis relâche avant de toucher la piste.\n\n"
                 + "Une figure suivie d’un atterrissage droit rapporte des pièces et un turbo. Garde Accélérer enfoncé pour en profiter.\n\n"
-                + "Au sol, lève les roues avant ou arrière en roulant. Plus elles montent et plus tu tiens longtemps, plus le bonus est grand. Repose les roues pour le valider.\n\n"
+                + "Au sol, lève les roues avant ou arrière en roulant. De petites pressions permettent de garder l’équilibre. Plus elles montent et plus tu tiens longtemps, plus le bonus est grand. Repose les roues pour le valider.\n\n"
                 + "Les médailles récompensent le chrono à l’arrivée. Chaque nouvelle médaille ajoute des pièces.")
             .setPositiveButton("Jouer", null).show();
     }

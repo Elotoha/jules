@@ -7,6 +7,7 @@ public final class WorldTest {
         assertReplay();
         assertControls();
         assertGravity();
+        assertHandling();
         assertOutfits();
         assertRollover(true);
         assertRollover(false);
@@ -63,6 +64,58 @@ public final class WorldTest {
         check(Math.abs(race.pitch) < 1 && !race.isOver(), "Relâcher fait revenir les roues au sol.");
         for (int i = 0; i < 25; i++) race.step(STEP, false, false, false, true);
         check(race.pitch < -10, "L’autre commande doit lever l’arrière.");
+    }
+
+    private static void assertHandling() {
+        double dt = World.Replay.STEP;
+        World.Race coast = create(0, 0, 0, 0);
+        coast.speed = coast.vehicle.topSpeed + 55;
+        coast.boost = dt;
+        double before = coast.speed;
+        coast.step(dt, true, false, false, false);
+        check(coast.speed < before && coast.speed > before - 1, "Le turbo se dissipe sans coup de frein.");
+
+        for (boolean front : new boolean[]{true, false}) {
+            World.Race lift = create(0, 0, 0, 0);
+            lift.speed = 80;
+            for (int i = 0; i < 120; i++) lift.step(dt, true, false, front, !front);
+            double angle = Math.abs(lift.pitch);
+            check(angle > 48 && angle < 60, "Une seconde laisse une marge de correction.");
+            for (int i = 0; i < 22; i++) lift.step(dt, true, false, !front, front);
+            check(Math.abs(lift.pitch) < angle, "Une contre-pression corrige la rotation.");
+            for (int i = 0; i < 140; i++) lift.step(dt, true, false, false, false);
+            check(!lift.rolledOver && lift.wheelFigures == 1, "Une correction préserve la levée.");
+        }
+
+        double previousRange = 0;
+        for (int speed : new int[]{120, 150, 190, 240}) {
+            World.Race jump = create(0, 0, 0, 0);
+            jump.x = jump.track.ramps[0] - 0.1;
+            jump.speed = speed;
+            double start = jump.x;
+            jump.step(dt, false, false, false, false);
+            check(jump.airborne, "Départ du tremplin");
+            for (int i = 0; i < 360 && jump.airborne; i++) {
+                jump.step(dt, false, true, false, false);
+            }
+            check(!jump.airborne && jump.speed > speed * 0.92, "Freiner en vol conserve l’élan.");
+            check(jump.x - start > previousRange + 40, "La vitesse allonge le saut.");
+            previousRange = jump.x - start;
+        }
+
+        double last = 180;
+        for (int angle : new int[]{22, 35, 55}) {
+            World.Race landing = create(0, 0, 0, 0);
+            landing.airborne = true;
+            landing.flightSeconds = 0.6;
+            landing.verticalSpeed = -125;
+            landing.speed = 180;
+            landing.pitch = angle;
+            landing.step(dt, false, false, false, false);
+            check(!landing.rolledOver && landing.speed < last, "La perte augmente avec l’angle.");
+            if (angle == 22) check(landing.speed > 175, "Une petite erreur coûte peu.");
+            last = landing.speed;
+        }
     }
 
     private static void assertGravity() {

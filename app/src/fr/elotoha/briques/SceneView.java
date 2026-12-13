@@ -384,7 +384,7 @@ final class SceneView extends View {
         float x = (float) position - start;
         float y = bottom - (float) race.track.contactHeight(position);
         float pitch = (float) race.pitch;
-        float pivot = race.airborne ? 0 : pitch >= 0 ? -39 : 40;
+        float pivot = (float) (1 - race.flightBlend()) * (pitch >= 0 ? -39 : 40);
         float rise = lift;
         if (race.rolledOver) {
             float turn = Math.min(1, outroProgress * 2.2f);
@@ -398,7 +398,7 @@ final class SceneView extends View {
         drawTrackParticles(c, x, y - rise, y);
         c.save();
         c.translate(x, y - rise);
-        c.rotate((float) -race.track.angle(position));
+        c.rotate((float) -race.bodyAngle(position));
         c.rotate(-pitch, pivot, 0);
         double carTime = race.seconds + outroProgress;
         if (carTime == 0 && !paused) carTime = (SystemClock.uptimeMillis() % 6000) / 1000.0;
@@ -419,11 +419,11 @@ final class SceneView extends View {
         if (x < -70 || x > width + 70) return;
         float y = bottom - (float) (ghost.track.contactHeight(ghost.x) + ghost.airHeight());
         float pitch = (float) ghost.pitch;
-        float pivot = ghost.airborne ? 0 : pitch >= 0 ? -39 : 40;
+        float pivot = (float) (1 - ghost.flightBlend()) * (pitch >= 0 ? -39 : 40);
         int glow = 0xbb64faff;
         c.save();
         c.translate(x, y);
-        c.rotate((float) -ghost.track.angle(ghost.x));
+        c.rotate((float) -ghost.bodyAngle(ghost.x));
         c.rotate(-pitch, pivot, 0);
         for (int i = 0; i < 3; i++) {
             float end = -67 - (float) Math.sin(ghost.seconds * 12 + i) * 9;
@@ -541,7 +541,7 @@ final class SceneView extends View {
     private void drawTrickFeedback(Canvas c, float w, float top) {
         float x = w / 2;
         if (race.wheelDirection != 0) {
-            int color = race.wheelDirection > 0 ? World.BLUE : World.PURPLE;
+            int color = Math.abs(race.pitch) > 51 ? World.PINK : race.wheelDirection > 0 ? World.BLUE : World.PURPLE;
             fillRound(c, x - 96, top, x + 96, top + 39, 11, 0xe8202a46);
             int tenth = (int) (race.wheelSeconds * 10);
             String direction = race.wheelDirection > 0 ? "AVANT" : "ARRIÈRE";
@@ -920,7 +920,7 @@ final class SceneView extends View {
         double landingAge = racing ? race.seconds - race.lastLandingTime : 10;
         float suspension = integrity == 0 ? 0 : (float) Math.sin(seconds * (racing ? 37 : 8)) * (driving ? 1.16f : 0.48f);
         if (landingAge >= 0 && landingAge < 0.6) {
-            suspension += (float) (Math.sin(landingAge * 26) * Math.exp(-landingAge * 6)) * 7.5f;
+            suspension += (float) (Math.sin(landingAge * 26) * Math.exp(-landingAge * 6)) * (3f + 7f * (float) race.landingImpact);
         }
         for (int mount = -40; mount <= 40; mount += 80) {
             line(c, mount, -33 + suspension, mount + 3, wheelY, 5, 0xff8192ad);
