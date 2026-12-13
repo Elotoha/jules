@@ -56,7 +56,7 @@ public final class GameActivity extends Activity {
     private final TextView[] gearValues = new TextView[GearSlot.values().length];
     private SharedPreferences profile;
     private int screen;
-    private int pilot, car, wheels, motor, paint, track;
+    private int pilot, car, wheels, motor, paint, track, setup;
     private int pilotPreview, carPreview;
     private int balance, openPilots, openCars, openTracks;
     private final boolean[] held = new boolean[Drive.values().length];
@@ -72,7 +72,7 @@ public final class GameActivity extends Activity {
     private World.Replay replay;
     private int previousBest;
 
-    private String replayKey() { return "ghostV2_" + track; }
+    private String replayKey() { return "ghostV3_" + track; }
     private LinearLayout root, header;
     private TextView walletLabel, workshopSubtitle, vehicleStats;
     private TextView raceProgress, raceSpeed, raceWarning;
@@ -95,6 +95,7 @@ public final class GameActivity extends Activity {
         migrateOutfit();
         car = profile.getInt("car", 0);
         wheels = profile.getInt("wheels", 0);
+        setup = profile.getInt("setup", 0);
         motor = profile.getInt("motor", 0);
         paint = profile.getInt("paint", 0);
         track = profile.getInt("track", 0);
@@ -111,7 +112,7 @@ public final class GameActivity extends Activity {
         return editor.putInt("balance", balance).putInt("pilots", openPilots)
             .putInt("cars", openCars).putInt("tracks", openTracks).putInt("pilot", pilot)
             .putInt("car", car).putInt("wheels", wheels)
-            .putInt("motor", motor).putInt("paint", paint).putInt("track", track);
+            .putInt("setup", setup).putInt("motor", motor).putInt("paint", paint).putInt("track", track);
     }
 
     private void migrateOutfit() {
@@ -390,6 +391,12 @@ public final class GameActivity extends Activity {
             updateGarageMenu();
             return World.MOTORS[motor].name;
         });
+        cycleRow(menu, "Réglage", World.Setup.values()[setup].label, delta -> {
+            setup = cycle(setup, delta, World.Setup.values().length);
+            save();
+            updateGarageMenu();
+            return World.Setup.values()[setup].label;
+        });
         cycleRow(menu, "Peinture", COLOR_NAMES[paint], delta -> {
             paint = cycle(paint, delta, World.COLORS.length + 1);
             save();
@@ -417,7 +424,9 @@ public final class GameActivity extends Activity {
         boolean owned = owns(openCars, carPreview);
         workshopSubtitle.setText(catalogIndex(carPreview, World.CARS.length) + chassis.name);
         vehicleStats.setText("Vitesse " + preview.topSpeed + "  ·  Accélération " + preview.acceleration
-            + "\nAdhérence " + preview.grip + "  ·  Blindage " + preview.armor);
+            + "\nFrein " + preview.setup.brake + "  ·  Saut " + Math.round(100 * preview.setup.impulse) + " %"
+            + "\nStabilité " + Math.round(100 * preview.setup.damping) + " %  ·  Adhérence " + preview.grip
+            + "  ·  Blindage " + preview.armor);
         catalogAction.setText(owned ? "Choisir un niveau  ›" : unlockLabel(chassis));
         walletLabel.setText(wallet());
         updatePreview(SceneView.CAR);
@@ -590,7 +599,7 @@ public final class GameActivity extends Activity {
 
     private void showRacingGuide() {
         new AlertDialog.Builder(this).setTitle("Réussir un saut")
-            .setMessage("Prends de l’élan sur les tremplins bleus. Une fois en l’air, incline le véhicule avec un bouton de gauche, puis relâche avant de toucher la piste.\n\n"
+            .setMessage("Prends de l’élan sur les tremplins bleus. Incline le véhicule juste avant le décollage. En vol, le bouton opposé aide à revenir à plat.\n\n"
                 + "Une figure suivie d’un atterrissage droit rapporte des pièces et un turbo. Garde Accélérer enfoncé pour en profiter.\n\n"
                 + "Au sol, lève les roues avant ou arrière en roulant. De petites pressions permettent de garder l’équilibre. Plus elles montent et plus tu tiens longtemps, plus le bonus est grand. Repose les roues pour le valider.\n\n"
                 + "Les médailles récompensent le chrono à l’arrivée. Chaque nouvelle médaille ajoute des pièces.")
@@ -853,7 +862,7 @@ public final class GameActivity extends Activity {
             if (race.wheelFigures > wheelFigures) scene.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             if (now >= nextEngineUpdate) {
                 audio.updateEngine(race.speed, gas && !brake, race.airborne);
-                nextEngineUpdate = now + 90;
+                nextEngineUpdate = now + 32;
             }
         }
         scene.invalidate();
@@ -963,7 +972,7 @@ public final class GameActivity extends Activity {
         if (mode == SceneView.MAP) scene.setContentDescription(World.TRACKS[track].name);
     }
 
-    private World.Vehicle vehicle(int chassis) { return new World.Vehicle(chassis, wheels, motor, paint); }
+    private World.Vehicle vehicle(int chassis) { return new World.Vehicle(chassis, wheels, motor, paint, World.Setup.values()[setup]); }
 
     private static int cycle(int index, int delta, int size) { return (index + delta + size) % size; }
     private String wallet() { return balance + " pièces"; }

@@ -7,6 +7,7 @@ import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.graphics.RadialGradient;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.os.SystemClock;
@@ -320,6 +321,7 @@ final class SceneView extends View {
         float bottom = h * 0.72f + (float) race.track.contactHeight(position) + Math.min(lift * 0.44f, 60);
         float start = Math.max(0, (float) race.x - Math.min(w * 0.29f, 230f));
         scenery(c, w, h, start);
+        finish(c, haze, 0, h * .38f, w, h * .9f, 0);
 
         path.reset();
         path.moveTo(0, h);
@@ -337,6 +339,8 @@ final class SceneView extends View {
             float y = ground(bottom, wx);
             float nextY = ground(bottom, wx + 12);
             line(c, x, y, x + 12, nextY, 5.3f, 0xff7384a3);
+            line(c, x, y-2, x+12, nextY-2, 1.3f, 0xffc2d6ee);
+            line(c, x, y+5, x+12, nextY+5, 2, INK);
             if (wx % 36 == 0) {
                 box(c, x + 9, y + 13, x + 32, y + 18, 0xff5d6887);
                 box(c, x, y + 29, x + 19, y + 32, 0xff303950);
@@ -395,6 +399,10 @@ final class SceneView extends View {
         int shadowAlpha = (int) Math.max(19, 110 - lift * 0.81);
         oval(c, x - 56, y - 3, x + 57, y + 7, alpha(INK, shadowAlpha));
         drawMotion(c, w, h, x, y - rise);
+        if (!race.airborne && !race.isOver() && race.speed > 15) {
+            if (pitch > -4) spray(c, x-39, ground(bottom, position-39), 1);
+            if (pitch < 4) spray(c, x+40, ground(bottom, position+40), .55f);
+        }
         drawTrackParticles(c, x, y - rise, y);
         c.save();
         c.translate(x, y - rise);
@@ -506,11 +514,22 @@ final class SceneView extends View {
             }
             polygon(c, 0x94ff9f61, x-53,y-37, x-118,y-29, x-56,y-22);
             polygon(c, 0xfffbe79b, x-53,y-33, x-92,y-29, x-56,y-25);
-        } else if (race.speed > 120 && !race.airborne) {
-            for (int i = 0; i < 6; i++) {
-                float phase = (float) ((race.seconds * 2.4 + i * 0.151) % 1);
-                circle(c, x - 43 - phase * 46, y - 5 - phase * 10, 1.5f + phase * 3.5f,
-                    alpha(race.track.accent, (int) (78 * (1 - phase))));
+        }
+    }
+
+    private void spray(Canvas c, float x, float y, float weight) {
+        float force = Math.min(1, (float) race.speed / 230 + (braking ? .38f : 0)) * weight;
+        int dust = mix(race.track.groundColor, 0xfff1e7d4, .62f);
+        for (int i = 0; i < 16; i++) {
+            float t = (float) ((race.seconds * (1.7 + .13 * (i % 5)) + i * .618) % 1);
+            float dx = t * (44 + force * 72 + i % 4 * 6);
+            float dy = t * (10 + i % 7 * 5) * force;
+            float size = (2 + 15 * t) * (1 + force * .3f);
+            int opacity = (int) (force * 100 * (1-t) * (1-t));
+            oval(c, x-dx-size, y-dy-size, x-dx+size, y-dy+size*.35f, alpha(dust, opacity));
+            if (i % 2 == 0) {
+                float py = y - 4*t*(1-t)*(10+i)*force;
+                line(c, x-dx, py, x-dx+3, py-1, 1.4f, alpha(dust, opacity*2));
             }
         }
     }
@@ -599,10 +618,22 @@ final class SceneView extends View {
                 circle(c, sx, sy, i % 11 == 0 ? 1.6f : 0.8f, i % 5 == 0 ? World.TEAL : 0xff8894b8);
             }
             float planet = w * 0.7f - shift * 0.24f;
-            circle(c, planet, h * 0.34f, 49, 0xffbeacee);
+            float cy = h * 0.34f;
+            finish(c, halo, planet-87, cy-87, planet+87, cy+87, 0);
+            circle(c, planet, cy, 49, 0xffbeacee);
+            finish(c, dome, planet-49, cy-49, planet+49, cy+49, 49);
+            outline(c, planet, cy, 49, 0x75fff0ff);
             c.save();
             c.rotate(-17, planet, h * 0.34f);
-            oval(c, planet - 77, h * 0.34f - 6, planet + 77, h * 0.34f + 6, 0x9bfdcf87);
+            for (int ring = 0; ring < 3; ring++) {
+                float extent = 79 - ring * 6;
+                rect.set(planet-extent, cy-12+ring, planet+extent, cy+12-ring);
+                brush.setStyle(Paint.Style.STROKE);
+                brush.setStrokeWidth(ring == 1 ? 4 : 1);
+                brush.setColor(ring == 1 ? 0xbaffd59f : 0x99ffeddf);
+                c.drawArc(rect, -42, 264, false, brush);
+                brush.setStyle(Paint.Style.FILL);
+            }
             c.restore();
             for (int i = 0; i < 4; i++) circle(c, planet - 13 + i * 7, h * 0.34f - 22 + i * 6, 3 + i, 0xffa693d4);
             mountains(c, w, h, scroll, 0xff222d4e, 83, 0.22f);
@@ -721,6 +752,36 @@ final class SceneView extends View {
         c.drawPath(path, brush);
     }
 
+    // Unit-space shaders are shared by all paint colours and all frames.
+    private final Shader enamel = new LinearGradient(0, 0, 1, 0,
+        new int[]{0x91101a38, 0x37ffffff, 0x00ffffff, 0x15101a38, 0x99101a38, 0x2ad8ffff},
+        new float[]{0, .14f, .35f, .59f, .92f, 1}, Shader.TileMode.CLAMP);
+    private final Shader lacquer = new LinearGradient(0, 0, 0, 1,
+        new int[]{0xbaffffff, 0x15ffffff, 0x55ffffff, 0x20132140, 0x00132140, 0xb508102a},
+        new float[]{0, .17f, .38f, .4f, .56f, 1}, Shader.TileMode.CLAMP);
+    private final Shader dome = new RadialGradient(.28f, .12f, .94f,
+        new int[]{0x9bffffff, 0x00ffffff, 0x90101a38, 0xde101a38},
+        new float[]{0, .38f, .86f, 1}, Shader.TileMode.CLAMP);
+    private final Shader halo = new RadialGradient(.5f, .5f, .5f, 0x9bb7ffff, 0x00a0dfff, Shader.TileMode.CLAMP);
+    private final Shader haze = new LinearGradient(0, 0, 0, 1, 0x00102346, 0x77bcd9ff, Shader.TileMode.CLAMP);
+
+    private void finish(Canvas c, Shader shader, float l, float t, float r, float b, float radius) {
+        c.save();
+        c.translate(l, t);
+        c.scale(r - l, b - t);
+        brush.setColor(World.WHITE);
+        brush.setShader(shader);
+        c.drawRoundRect(0, 0, 1, 1, radius / (r - l), radius / (b - t), brush);
+        brush.setShader(null);
+        c.restore();
+    }
+
+    private void shell(Canvas c, float l, float t, float r, float b, float radius, int color) {
+        fillRound(c, l, t, r, b, radius, color);
+        finish(c, enamel, l, t, r, b, radius);
+        line(c, l + radius, t + .8f, r - radius, t + .8f, 1.1f, 0x77ffffff);
+    }
+
     private void drawPilot(Canvas c, double seconds) {
         int base = outfit.color;
         int shade = mix(base, INK, 0.37f);
@@ -735,9 +796,16 @@ final class SceneView extends View {
         float sway = (float) Math.sin(seconds * 2.09) * 8;
         drawArm(c, -24, 8 + sway, shade, trim);
         drawArm(c, 24, -8 + sway, shade, trim);
-        fillRound(c, -20, -76, 20, -33, 6, base);
+        shell(c, -20, -76, 20, -33, 6, base);
+        oval(c, -18, -76, 18, -66, 0x66101a38);
+        for (int side = -1; side <= 1; side += 2) {
+            float u = side * 16;
+            line(c, u, -66, u, -48, 2.4f, 0x63081529);
+            circle(c, u, -64, 1.2f, 0xffc7d7e5);
+            circle(c, u, -49, 1.2f, 0xffc7d7e5);
+        }
         box(c, -20, -41, 20, -36, shade);
-        fillRound(c, -6, -42, 6, -35, 2, trim);
+        shell(c, -6, -42, 6, -35, 2, trim);
         switch (outfit.top) {
             case 2:
                 polygon(c, shade, -20,-74, -7,-74, 14,-54, 6,-45);
@@ -769,7 +837,7 @@ final class SceneView extends View {
                 line(c, 1, -60, 6, -60, 2, World.GOLD);
                 break;
             default:
-                fillRound(c, -10, -66, 10, -48, 4, shade);
+                shell(c, -10, -66, 10, -48, 4, shade);
                 circle(c, -3, -58, 2.5f, World.TEAL);
                 line(c, 2, -57, 6, -57, 2.5f, World.WHITE);
                 break;
@@ -783,8 +851,10 @@ final class SceneView extends View {
         c.save();
         c.translate(x, -70);
         c.rotate(angle);
-        fillRound(c, -6, -4, 6, 32, 5, shade);
-        fillRound(c, -5, 19, 5, 23, 2, trim);
+        shell(c, -6, -4, 6, 32, 5, shade);
+        shell(c, -8, -4, 8, 8, 5, outfit.color);
+        line(c, -5, 5, 5, 5, 1.5f, trim);
+        shell(c, -5, 19, 5, 23, 2, trim);
         line(c, -3, 0, -3, 8, 1.3f, trim);
         circle(c, 0, 31, 5.7f, SKIN);
         line(c, 1, 29, 1, 33, 1, 0xc664483c);
@@ -792,14 +862,16 @@ final class SceneView extends View {
     }
 
     private void drawBoots(Canvas c, float x, int shade, int trim) {
-        fillRound(c, x, -37, x + 19, -4, 4, shade);
-        fillRound(c, x - 1, -10, x + 20, 0, 3, INK);
+        shell(c, x, -37, x + 19, -4, 4, shade);
+        shell(c, x - 1, -10, x + 20, 0, 3, INK);
+        line(c, x + 2, -2, x + 17, -2, 1.4f, 0xff7085a8);
+        line(c, x + 3, -8, x + 14, -8, 1.2f, trim);
         switch (outfit.bottom) {
             case 2:
                 for (int i = 0; i < 3; i++) line(c, x + 2, -28 + i * 6, x + 17, -32 + i * 6, 3, trim);
                 break;
             case 3:
-                fillRound(c, x + 2, -31, x + 14, -20, 2, trim);
+                shell(c, x + 2, -31, x + 14, -20, 2, trim);
                 line(c, x + 4, -26, x + 12, -26, 2, shade);
                 break;
             case 4:
@@ -828,19 +900,24 @@ final class SceneView extends View {
         int color = outfit.color;
         int dark = mix(color, INK, 0.45f);
         int light = mix(color, World.WHITE, 0.54f);
+        oval(c, -15, 15, 15, 22, 0x85101a38);
         switch (outfit.helmet) {
             case 2:
-                fillRound(c, -21, -20, 21, 20, 9, color);
+                shell(c, -21, -20, 21, 20, 9, color);
                 line(c, 15, 2, 28, 8, 5, dark);
                 line(c, 15, 2, 25, 16, 4, color);
-                fillRound(c, -16, -8, 16, 5, 4, INK);
-                fillRound(c, -13, -6, 13, 2, 3, SKIN);
+                shell(c, -16, -8, 16, 5, 4, INK);
+                shell(c, -13, -6, 13, 2, 3, SKIN);
                 oval(c, -7.65f, -2 - blink * 1.65f, -4.35f, -2 + blink * 1.65f, INK);
                 oval(c, 4.35f, -2 - blink * 1.65f, 7.65f, -2 + blink * 1.65f, INK);
                 line(c, -11, 12, 11, 12, 2, dark);
                 break;
             case 3:
                 polygon(c, color, -23,-20, -8,-16, 8,-16, 22,-23, 20,8, 11,20, -11,20, -20,8);
+                c.save();
+                c.clipPath(path);
+                finish(c, dome, -24, -23, 24, 22, 0);
+                c.restore();
                 polygon(c, dark, -20,-7, -8,-3, 0,-1, 10,-4, 20,-9, 17,8, -17,8);
                 line(c, -12, -1, -3, 2, 3, World.WHITE);
                 line(c, 3, 2, 12, -1, 3, World.WHITE);
@@ -848,8 +925,9 @@ final class SceneView extends View {
             case 4:
                 circle(c, 0, -2, 24, dark);
                 circle(c, 0, -4, 20, light);
+                finish(c, dome, -20, -24, 20, 16, 20);
                 circle(c, 0, -3, 16, 0xff293a57);
-                fillRound(c, -9, -9, 9, 10, 4, SKIN);
+                shell(c, -9, -9, 9, 10, 4, SKIN);
                 oval(c, -5.6f, -1 - blink * 1.6f, -2.4f, -1 + blink * 1.6f, INK);
                 oval(c, 2.4f, -1 - blink * 1.6f, 5.6f, -1 + blink * 1.6f, INK);
                 line(c, -15, -7, -9, -14, 2.5f, World.WHITE);
@@ -857,13 +935,17 @@ final class SceneView extends View {
                 break;
             case 5:
                 polygon(c, color, -22,-14, -14,-23, 13,-23, 22,-13, 21,13, 12,21, -12,21, -22,10);
+                c.save();
+                c.clipPath(path);
+                finish(c, dome, -24, -23, 24, 22, 0);
+                c.restore();
                 polygon(c, dark, -16,-7, 16,-7, 12,6, -12,6);
                 line(c, -11, -2, 11, -2, 3.8f, World.TEAL);
                 box(c, -10, 10, -7, 14, light);
                 box(c, 7, 10, 10, 14, light);
                 break;
             case 6:
-                fillRound(c, -19, -16, 19, 19, 6, SKIN);
+                shell(c, -19, -16, 19, 19, 6, SKIN);
                 polygon(c, dark, -21,-10, -19,-23, -8,-18, 2,-25, 18,-19, 21,-10);
                 box(c, -21, -12, 21, -5, color);
                 line(c, 16, -8, 28, -2, 3.5f, color);
@@ -872,29 +954,40 @@ final class SceneView extends View {
                 line(c, -4, 9, 4, 9, 1.8f, dark);
                 break;
             case 7:
-                fillRound(c, -19, -17, 19, 18, 4, color);
+                shell(c, -19, -17, 19, 18, 4, color);
                 line(c, -12, -17, -18, -27, 2.5f, light);
                 line(c, 13, -17, 11, -25, 2.5f, light);
                 circle(c, -18, -27, 3.2f, World.GOLD);
                 circle(c, 11, -25, 2.4f, World.TEAL);
-                fillRound(c, -15, -9, 15, 3, 3, dark);
+                shell(c, -15, -9, 15, 3, 3, dark);
                 oval(c, -9.7f, -3 - 2.7f * blink, -4.3f, -3 + 2.7f * blink, World.TEAL);
                 oval(c, 4.3f, -3 - 2.7f * blink, 9.7f, -3 + 2.7f * blink, World.TEAL);
                 box(c, -8, 9, 8, 12, light);
                 break;
             case 8:
                 polygon(c, color, -23,3, -19,-15, -5,-23, 16,-20, 23,-9, 23,8, 14,20, -14,20);
+                c.save();
+                c.clipPath(path);
+                finish(c, dome, -24, -23, 24, 22, 0);
+                c.restore();
                 polygon(c, 0xff2a4867, -18,-2, -14,-13, 1,-18, 16,-15, 19,-7, 14,4, -15,4);
                 line(c, -13, -6, -4, -13, 2.4f, World.WHITE);
                 line(c, -8, 12, 12, 12, 2.3f, light);
                 circle(c, -19, 8, 3.3f, World.GOLD);
                 break;
             default:
-                fillRound(c, -11, -24, 11, -12, 3, dark);
-                fillRound(c, -20, -19, 20, 19, 9, color);
-                fillRound(c, -19, 4, 19, 19, 7, dark);
-                fillRound(c, -16, -10, 16, 8, 5, INK);
-                fillRound(c, -12, -7, 12, 5, 3, World.TEAL);
+                shell(c, -11, -24, 11, -12, 3, dark);
+                shell(c, -20, -19, 20, 19, 9, color);
+                shell(c, -19, 4, 19, 19, 7, dark);
+                line(c, -11, -16, 4, -16, 2, light);
+                line(c, -4, -19, -4, -10, 4, dark);
+                line(c, 2, -19, 2, -10, 2, dark);
+                shell(c, -18, -11, 18, 9, 6, INK);
+                shell(c, -15, -8, 15, 6, 4, 0xff129ebf);
+                finish(c, lacquer, -15, -8, 15, 6, 4);
+                for (int vent = -6; vent <= 6; vent += 4) line(c, vent, 12, vent, 16, 2, INK);
+                circle(c, -19, -1, 4, dark);
+                circle(c, -19, -1, 2, light);
                 float reflection = (float) Math.sin(seconds * 3.2) * 4;
                 line(c, -6 + reflection, 1, 1 + reflection, -4, 2, World.WHITE);
                 line(c, 5 + reflection, -2, 8 + reflection, -4, 1.1f, 0xadffffff);
@@ -920,7 +1013,7 @@ final class SceneView extends View {
         double landingAge = racing ? race.seconds - race.lastLandingTime : 10;
         float suspension = integrity == 0 ? 0 : (float) Math.sin(seconds * (racing ? 37 : 8)) * (driving ? 1.16f : 0.48f);
         if (landingAge >= 0 && landingAge < 0.6) {
-            suspension += (float) (Math.sin(landingAge * 26) * Math.exp(-landingAge * 6)) * (3f + 7f * (float) race.landingImpact);
+            suspension += (float) (Math.sin(landingAge * 26) * Math.exp(-landingAge * 6 * vehicle.setup.damping)) * (3f + 7f * (float) race.landingImpact);
         }
         for (int mount = -40; mount <= 40; mount += 80) {
             line(c, mount, -33 + suspension, mount + 3, wheelY, 5, 0xff8192ad);
@@ -940,7 +1033,16 @@ final class SceneView extends View {
         for (int i = 2; i < silhouette.length; i += 2) path.lineTo(silhouette[i], silhouette[i + 1]);
         path.close();
         c.clipPath(path);
-        box(c, -70, -54, 71, -31, color);
+        box(c, -70, -54, 71, -26, color);
+        finish(c, lacquer, -70, -44, 71, -15, 0);
+        polygon(c, 0x65ffffff, -36,-44, -26,-44, -8,-20, -18,-20);
+        polygon(c, 0x40102038, -19,-40, 20,-40, 14,-19, -13,-19);
+        line(c, -31, -23, 31, -23, 1, 0x96ffffff);
+        for (int side = -1; side <= 1; side += 2) {
+            circle(c, side * 39, -15, radius + 3, INK);
+            outline(c, side * 39, -15, radius + 4, bright);
+            circle(c, side * 15, -34, 1.2f, 0xffdeefff);
+        }
         box(c, -70, -42, 71, -40, bright);
         box(c, -69, -21, 70, -17, 0xff293348);
         polygon(c, bright, 21,-43, 36,-43, 53,-18, 47,-18);
@@ -963,7 +1065,10 @@ final class SceneView extends View {
             line(c, 48, -32, 63, -32, 3, bright);
         }
         int engineAccent = vehicle.motor == 3 ? World.TEAL : vehicle.motor >= 2 ? World.PINK : World.GOLD;
-        fillRound(c, -37, -47, -18, -37, 3, STEEL);
+        shell(c, -37, -47, -18, -37, 3, STEEL);
+        line(c, -26, -48, -18, -58, 3, INK);
+        line(c, -18, -58, 1, -58, 3, INK);
+        line(c, -18, -59, 1, -59, 1, bright);
         for (int i = 0; i < 2 + vehicle.motor; i++) {
             box(c, -35 + i * 2.5f, -49, -34 + i * 2.5f, -43, engineAccent);
         }
@@ -973,13 +1078,15 @@ final class SceneView extends View {
         fillRound(c, -6, -51, 11, -40, 3, outfit.color);
         float driverLean = (float) Math.sin(seconds * 5) * 2.8f;
         if (racing) driverLean += (float) (-race.pitch * 0.21 + (braking ? 8 : driving ? -4 : 0));
-        drawHead(c, 3 + driverLean * 0.14f, -50, 0.55f, seconds, driverLean);
+        drawHead(c, 2 + driverLean * 0.14f, -55, 0.63f, seconds, driverLean);
         line(c, 9, -43, 16, -46 + driverLean * 0.11f, 2.3f, outfit.color);
         circle(c, 16, -46 + driverLean * 0.11f, 1.7f, SKIN);
         polygon(c, 0xff5d92ad, 19,-43, 25,-55, 37,-52, 34,-43);
+        polygon(c, 0x91ceffff, 26,-54, 30,-53, 26,-43, 21,-43);
         line(c, 25, -54, 34, -51, 2, 0xffc1edf9);
         fillRound(c, 52, -31, 65, -24, 2.3f, 0xffedf5ff);
         box(c, 56, -28, 64, -26, World.GOLD);
+        finish(c, halo, 43, -45, 80, -9, 0);
         if (braking && integrity != 0) oval(c, -72, -35, -53, -24, 0xaaff557b);
         fillRound(c, -65, -31, -57, -26, 2, braking ? 0xffff5977 : World.PINK);
         if (driving && integrity != 0) {
@@ -1083,17 +1190,22 @@ final class SceneView extends View {
         outline(c, x, y, radius - 1, 0xff57657f);
         int rim = vehicle.wheels == 2 ? World.TEAL : vehicle.wheels == 3 ? World.BLUE : STEEL;
         circle(c, x, y, radius - 4, rim);
-        outline(c, x, y, radius - 5, 0xff8d9cb3);
+        outline(c, x, y, radius - 4, 0xffb6cee0);
+        circle(c, x, y, radius - 6, 0xff131c33);
+        outline(c, x, y, radius - 7, vehicle.color);
         c.save();
         c.rotate(rotation, x, y);
         for (int i = 0; i < 6; i++) {
             line(c, x, y, x + radius - 6, y, 1.6f, 0xffc3d0e4);
+            line(c, x + radius - 1, y - 2, x + radius, y + 1, 1.3f, 0xff7989a8);
+            circle(c, x + 4.5f, y, .9f, 0xff778398);
             if (vehicle.wheels == 1 || vehicle.wheels == 3 || vehicle.wheels == 4) {
                 line(c, x + radius - 2, y - 2, x + radius + 0.5f, y + 2, 2, 0xff6a7998);
             }
             c.rotate(60, x, y);
         }
         c.restore();
+        finish(c, dome, x-radius, y-radius, x+radius, y+radius, radius);
         circle(c, x, y, 3.2f, 0xffe6edf9);
         circle(c, x, y, 1.7f, STEEL);
     }
@@ -1102,6 +1214,8 @@ final class SceneView extends View {
         circle(c, x, y, 15, 0x30ffd365);
         circle(c, x, y + 1, 10, 0xffa56c28);
         circle(c, x, y, 9, World.GOLD);
+        finish(c, lacquer, x-9, y-9, x+9, y+9, 9);
+        line(c, x-6, y-5, x-3, y-7, 1.5f, World.WHITE);
         outline(c, x, y, 6.4f, 0xffde9d38);
         box(c, x - 1.6f, y - 4, x + 1.6f, y + 4, 0xfffff2b1);
     }

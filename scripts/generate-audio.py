@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Render the game's original launch theme and short cues as mono PCM."""
-from math import exp, pi, sin
+from math import exp, pi, sin, tanh
+from random import Random
 from pathlib import Path
 from struct import pack
 import wave
@@ -51,10 +52,31 @@ def tip(t):
                                 + 0.27 * sin(2 * pi * (281 * t - 197 * t * t)))
 
 
+def exhaust_loop():
+    """Two seconds, 32 cycles of eight uneven exhaust pulses, wrapped at the seam."""
+    rng = Random(87)
+    output = [0.] * (2 * RATE)
+    banks = (1, .71, .91, .54, .84, .99, .61, .75)
+    for i in range(256):
+        offset = round((i / 128 + rng.uniform(-.00048, .00048)) * RATE)
+        gain = banks[i % 8] * rng.uniform(.8, 1.15)
+        low = mid = 0.
+        for j in range(round(.058 * RATE)):
+            t = j / RATE
+            noise = rng.uniform(-1, 1)
+            low += .06 * (noise - low)
+            mid += .38 * (noise - mid)
+            # Cylinder pressure, exhaust pipe resonance and rasp under load.
+            body = sin(2*pi*(104*t - 340*t*t)) * exp(-82*t)
+            bark = sin(2*pi*(306*t - 2300*t*t)) * exp(-155*t)
+            texture = (1.7*low + .58*(mid-low)) * exp(-113*t)
+            output[(offset+j) % len(output)] += gain * (body + .48*bark + texture)
+    mean = sum(output) / len(output)
+    return [.91*tanh(1.34*(v-mean)) for v in output]
+
+
 def engine(t):
-    return (0.27 * sin(2 * pi * 77 * t) + 0.18 * sin(2 * pi * 154 * t)
-            + 0.11 * sin(2 * pi * 231 * t) + 0.07 * sin(2 * pi * 386 * t)
-            + 0.035 * sin(2 * pi * 521 * t)) * (0.86 + 0.13 * sin(2 * pi * 11 * t))
+    return EXHAUST[round(t * RATE) % len(EXHAUST)]
 
 
 def ignition(t):
@@ -68,10 +90,9 @@ def ignition(t):
     rev = 0
     if t >= 0.30:
         u = t - 0.30
-        phase = 2 * pi * (62 * u + 91 * u * u - 31 * u ** 3)
+        position = .52*u + .95*u*u - .36*u**3
         envelope = min(1, u / 0.09) * max(0, min(1, (1.13 - u) / 0.47))
-        rev = envelope * (0.34 * sin(phase) + 0.24 * sin(2 * phase)
-                          + 0.11 * sin(3 * phase) + 0.057 * sin(5 * phase))
+        rev = envelope * engine(position)
     return crank + rev
 
 
@@ -87,5 +108,6 @@ if __name__ == "__main__":
     chime("race_jump", (220, 329.63, 523.25), 0.038, 0.15)
     chime("race_landing", (164.81, 246.94), 0.034, 0.13)
     chime("race_trick", (392, 659.25, 880, 1318.51), 0.052, 0.23)
-    write("race_engine", 1, engine)
+    EXHAUST = exhaust_loop()
+    write("race_engine", 2, engine)
     write("car_ignition", 1.43, ignition)

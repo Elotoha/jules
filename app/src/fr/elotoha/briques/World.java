@@ -147,11 +147,37 @@ final class World {
         new Part("Turbo", 22, 14, 0)
     };
 
+    enum Setup {
+        SPORT("Sport", 1, 460, 1, 1),
+        SPRINT("Sprint", 1.28, 510, .85, .92),
+        JUMP("Cascade", .96, 425, 1.22, .82),
+        GRIP("Stable", .86, 580, .8, 1.3);
+
+        final String label;
+        final double launch, impulse, damping;
+        final int brake;
+
+        Setup(String label, double launch, int brake, double impulse, double damping) {
+            this.label = label;
+            this.launch = launch;
+            this.brake = brake;
+            this.impulse = impulse;
+            this.damping = damping;
+        }
+    }
+
     static final class Vehicle {
         final int chassis, wheels, motor, color;
         final int topSpeed, acceleration, grip, armor;
 
+        final Setup setup;
+
         Vehicle(int chassis, int wheels, int motor, int paint) {
+            this(chassis, wheels, motor, paint, Setup.SPORT);
+        }
+
+        Vehicle(int chassis, int wheels, int motor, int paint, Setup setup) {
+            this.setup = setup;
             this.chassis = chassis;
             this.wheels = wheels;
             this.motor = motor;
@@ -159,8 +185,8 @@ final class World {
             Part tire = WHEELS[wheels];
             Part engine = MOTORS[motor];
             color = paint == 0 ? frame.color : COLORS[paint - 1];
-            topSpeed = frame.speed + tire.speed + engine.speed;
-            acceleration = frame.acceleration + tire.acceleration + engine.acceleration;
+            topSpeed = Math.round((frame.speed + tire.speed + engine.speed) * 1.22f);
+            acceleration = (int) Math.round((frame.acceleration + tire.acceleration + engine.acceleration) * 2.1 * setup.launch);
             grip = frame.grip + tire.grip;
             armor = frame.armor;
         }
@@ -188,10 +214,11 @@ final class World {
         final int accent, groundColor;
         final double[] heights;
         final double length;
+        final double pace;
         final double[] coins;
         final double[] ramps;
 
-        Track(String name, int accent, int groundColor, int segments, int seed, int relief,
+        Track(String name, int accent, int groundColor, double pace, int segments, int seed, int relief,
               int[] rampSegments, double... opening) {
             this.name = name;
             this.accent = accent;
@@ -204,6 +231,7 @@ final class World {
                 heights[i] = relief * (ridge + (variation.nextDouble() - 0.5) * 0.35);
             }
             length = segments * SEGMENT_LENGTH;
+            this.pace = pace;
             ramps = new double[rampSegments.length];
             for (int i = 0; i < ramps.length; i++) ramps[i] = rampSegments[i] * SEGMENT_LENGTH + 38;
             coins = new double[(int) ((length - 180) / 88)];
@@ -220,8 +248,8 @@ final class World {
 
         String distance() { return String.format(Locale.FRANCE, "%.1f km", length / 1000); }
 
-        int goldTime() { return (int) (length / 211 * 10) * 100; }
-        int silverTime() { return (int) (length / 181 * 10) * 100; }
+        int goldTime() { return (int) (length / (256 * pace) * 10) * 100; }
+        int silverTime() { return (int) (length / (220 * pace) * 10) * 100; }
 
         Medal medal(int millis) {
             if (millis <= 0) return Medal.NONE;
@@ -238,22 +266,22 @@ final class World {
     }
 
     static final Track[] TRACKS = {
-        new Track("Base Lunaire", TEAL, 0xff3d455e, 52, 18, 83,
+        new Track("Base Lunaire", TEAL, 0xff3d455e, 1.00, 52, 18, 83,
             new int[]{2, 8, 15, 23, 31, 39, 47},
             0, 0, 32, -40, 58, 21, -54, 46, 8, -24),
-        new Track("Temple des Nuages", PURPLE, 0xff53425a, 56, 23, 106,
+        new Track("Temple des Nuages", PURPLE, 0xff53425a, 1.02, 56, 23, 106,
             new int[]{2, 6, 13, 20, 27, 34, 41, 49},
             0, 0, 58, -45, 54, -28, 62, 65, 2, -44, 75),
-        new Track("Mégapole Atlas", GOLD, 0xff283243, 60, 35, 122,
+        new Track("Mégapole Atlas", GOLD, 0xff283243, 1.04, 60, 35, 122,
             new int[]{4, 9, 15, 22, 30, 37, 45, 54},
             0, 0, -36, 44, 75, -57, 48, -50, 33, 99, -55),
-        new Track("Canyon Solaire", 0xffffad6f, 0xff884e44, 64, 46, 143,
+        new Track("Canyon Solaire", 0xffffad6f, 0xff884e44, 1.06, 64, 46, 143,
             new int[]{2, 7, 14, 21, 28, 35, 42, 49, 57},
             0, 0, 77, -46, -72, 47, 98, 21, -61, 93, -20),
-        new Track("Glacier Boréal", 0xffacebff, 0xff386486, 70, 57, 159,
+        new Track("Glacier Boréal", 0xffacebff, 0xff386486, 1.09, 70, 57, 159,
             new int[]{5, 9, 16, 23, 30, 37, 44, 51, 59, 65},
             0, 0, -75, -78, 20, 105, 51, -69, 84, 52, -92),
-        new Track("Fonderie Volcanique", 0xffff8762, 0xff45313d, 76, 62, 181,
+        new Track("Fonderie Volcanique", 0xffff8762, 0xff45313d, 1.12, 76, 62, 181,
             new int[]{3, 5, 12, 19, 26, 33, 40, 47, 54, 62, 69},
             0, 0, 74, 112, -76, 108, 12, -95, 55, 103, -90)
     };
@@ -274,7 +302,7 @@ final class World {
             this.previous = previous;
             Vehicle v = player.vehicle;
             inputs.append((char) ('A' + v.chassis)).append((char) ('A' + v.wheels))
-                .append((char) ('A' + v.motor));
+                .append((char) ('A' + v.motor + MOTORS.length * v.setup.ordinal()));
             ghost = load(player.track, previous);
         }
 
@@ -282,11 +310,11 @@ final class World {
             if (data.length() <= 3 || data.length() > LIMIT + 3) return null;
             int car = data.charAt(0) - 'A', wheels = data.charAt(1) - 'A', motor = data.charAt(2) - 'A';
             if (car < 0 || car >= CARS.length || wheels < 0 || wheels >= WHEELS.length
-                    || motor < 0 || motor >= MOTORS.length) return null;
+                    || motor < 0 || motor >= MOTORS.length * Setup.values().length) return null;
             for (int i = 3; i < data.length(); i++) {
                 if (Character.digit(data.charAt(i), 16) < 0) return null;
             }
-            return new Race(track, new Vehicle(car, wheels, motor, 0));
+            return new Race(track, new Vehicle(car, wheels, motor % MOTORS.length, 0, Setup.values()[motor / MOTORS.length]));
         }
 
         void step(boolean gas, boolean brake, boolean front, boolean rear) {
@@ -364,7 +392,7 @@ final class World {
             updateSpeed(dt, throttle, brake);
             double nextX = Math.min(track.length, x + speed * dt);
             updatePitch(dt, throttle && !brake, brake, liftFront, liftRear, speedBefore, nextX);
-            if (Math.abs(pitch) < ROLLOVER_ANGLE) updateFlight(dt, nextX, liftFront != liftRear);
+            if (Math.abs(pitch) < ROLLOVER_ANGLE) updateFlight(dt, nextX);
             x = nextX;
             while (nextCoin < track.coins.length && track.coins[nextCoin] <= x + 20) {
                 nextCoin++;
@@ -389,8 +417,8 @@ final class World {
                 speed = Math.max(0, speed - (2 + speed * 0.022) * dt);
                 return;
             }
-            double cruise = vehicle.topSpeed + (boost > 0 ? 57 : 0);
-            double drive = brake ? -340 : powering ? vehicle.acceleration + (boost > 0 ? 66 : 0) : 0;
+            double cruise = vehicle.topSpeed * track.pace + (boost > 0 ? 57 : 0);
+            double drive = brake ? -vehicle.setup.brake : powering ? vehicle.acceleration * track.pace + (boost > 0 ? 66 : 0) : 0;
             double resistance = 6 + speed * 0.045;
             // Keep downhill and turbo momentum. Ease off engine torque near cruise
             // and dissipate excess speed through drag instead of clipping it.
@@ -404,32 +432,43 @@ final class World {
 
         private void updatePitch(double dt, boolean powering, boolean brake, boolean liftFront,
                                  boolean liftRear, double speedBefore, double nextX) {
-            double groundChange = airborne ? 0 : track.angle(nextX) - track.angle(x);
-            double response = 6.2 + vehicle.grip * 0.026 + vehicle.armor * 0.08;
+            if (airborne) {
+                // In flight only momentum can increase pitch. Countersteering
+                // damps the rotation without lifting the opposite axle.
+                boolean correct = liftFront != liftRear && (liftRear ? pitch > 0 : pitch < 0);
+                double previous = pitch;
+                pitchVelocity += (-(correct ? 46 : 14) * pitch - (correct ? 12 : 7) * pitchVelocity) * dt;
+                pitch += pitchVelocity * dt;
+                if (previous * pitch < 0) pitch = pitchVelocity = 0;
+                return;
+            }
+            double groundChange = track.angle(nextX) - track.angle(x);
+            double response = (6.2 + vehicle.grip * 0.026 + vehicle.armor * 0.08) * vehicle.setup.damping;
             if (liftFront != liftRear) {
                 int direction = liftFront ? 1 : -1;
                 // Fine control near the balance point, faster rotation past it.
                 double angle = pitch * direction;
-                double rate = airborne ? 114 : 70 - 23 * clamp((angle - 15) / 25, 0, 1)
+                double rate = 70 - 23 * clamp((angle - 15) / 25, 0, 1)
                     + 58 * clamp((angle - 48) / 30, 0, 1);
+                rate /= Math.sqrt(vehicle.setup.damping);
                 double control = pitchVelocity * direction < 0 ? 14 : 9;
                 pitchVelocity += (direction * rate - pitchVelocity) * (1 - Math.exp(-control * dt));
             } else {
                 double acceleration = (speed - speedBefore) / dt;
                 double wheelie = powering && !airborne ? clamp(acceleration * 0.18, 0, 16) : 0;
                 double brakingDip = brake && speed > 0 && !airborne ? 5 : 0;
-                double spring = airborne ? 34 : 24;
+                double spring = 24;
                 pitchVelocity += ((wheelie - brakingDip - pitch) * spring - pitchVelocity * response) * dt;
             }
             pitch += pitchVelocity * dt - groundChange * (0.18 + speed / 1050);
         }
 
-        private void updateFlight(double dt, double nextX, boolean leaning) {
+        private void updateFlight(double dt, double nextX) {
             if (airborne) {
                 flightSeconds += dt;
                 verticalSpeed -= FLIGHT_GRAVITY * dt;
                 altitude += verticalSpeed * dt;
-                if (leaning && Math.abs(pitch) >= 25) trickAttempt = true;
+                if (Math.abs(pitch) >= 25) trickAttempt = true;
                 if (altitude <= track.contactHeight(nextX)) land();
             }
             while (nextRamp < track.ramps.length && track.ramps[nextRamp] <= nextX) {
@@ -438,9 +477,9 @@ final class World {
                     airborne = true;
                     altitude = track.contactHeight(nextX) + 4;
                     launchAngle = track.angle(nextX);
-                    verticalSpeed = 60 + Math.min(112, (speed - 103) * 0.88);
+                    verticalSpeed = (60 + Math.min(112, (speed - 103) * 0.88)) * vehicle.setup.impulse;
                     flightSeconds = 0;
-                    trickAttempt = false;
+                    trickAttempt = wheelDirection != 0 && Math.abs(pitch) >= 25;
                     jumps++;
                 }
             }

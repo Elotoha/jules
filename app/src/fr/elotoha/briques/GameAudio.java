@@ -13,7 +13,9 @@ final class GameAudio {
     private final MediaPlayer intro;
     private final int[] effects;
     private final int engine;
-    private int engineStream;
+    private int engineStream, gear;
+    private float rpm = .55f, gain;
+    private static final int[] UPSHIFT = {74, 128, 187, 252, 325};
     private boolean enabled;
 
     GameAudio(Context context, boolean enabled) {
@@ -53,8 +55,17 @@ final class GameAudio {
             stopEngine();
             return;
         }
-        float rate = 0.62f + Math.min(1.13f, (float) speed / 230) + (airborne && throttle ? 0.13f : 0);
-        float volume = throttle ? 0.19f : 0.07f;
+        if (!airborne) {
+            while (gear < UPSHIFT.length && speed > UPSHIFT[gear]) gear++;
+            while (gear > 0 && speed < UPSHIFT[gear - 1] - 18) gear--;
+        }
+        double redline = gear == UPSHIFT.length ? 420 : UPSHIFT[gear];
+        float target = (float) Math.min(1.94, .53 + 1.23 * speed / redline
+            + (throttle ? airborne ? .33 : .13 : -.12));
+        rpm += (target - rpm) * (target < rpm ? .42f : .27f);
+        gain += ((throttle ? .46f : .13f) - gain) * .32f;
+        float rate = Math.max(.5f, rpm);
+        float volume = gain;
         if (engineStream == 0) {
             engineStream = pool.play(engine, volume, volume, 2, -1, rate);
         } else {
@@ -64,6 +75,9 @@ final class GameAudio {
     }
 
     void stopEngine() {
+        gear = 0;
+        rpm = .55f;
+        gain = 0;
         if (engineStream == 0) return;
         pool.stop(engineStream);
         engineStream = 0;
