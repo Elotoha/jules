@@ -291,7 +291,7 @@ final class SceneView extends View {
         scenery(c, 404, 272, 0);
         box(c, 0, 164, 404, 272, 0xc7151f39);
         centerText(c, track.name, 202, 205, 22, World.WHITE);
-        centerText(c, "NIVEAU " + (trackIndex + 1) + "   ·   " + track.distance(), 202, 227, 12, track.accent);
+        centerText(c, (trackIndex == World.CALDERA ? "BONUS" : "NIVEAU " + (trackIndex + 1)) + "   ·   " + track.distance(), 202, 227, 12, track.accent);
         if (medal != World.Medal.NONE) drawMedallion(c, 31, 48, 0.74f);
         path.reset();
         for (int i = 0; i <= 114; i++) {
@@ -402,7 +402,7 @@ final class SceneView extends View {
             pivot *= 1 - turn;
             rise += 53 * turn;
         }
-        if (race.failure == World.Hazard.GAP || race.failure == World.Hazard.BRIDGE) {
+        if (race.failure == World.Hazard.GAP || race.failure == World.Hazard.BRIDGE || race.failure == World.Hazard.SPRING) {
             rise -= h * outroProgress * outroProgress;
             pitch -= 110 * outroProgress;
             x += 32 * outroProgress;
@@ -417,6 +417,10 @@ final class SceneView extends View {
         drawTrackParticles(c, x, y - rise, y);
         c.save();
         c.translate(x, y - rise);
+        if (race.failure == World.Hazard.VENT) {
+            c.translate(-42*outroProgress, -105*(float)Math.sin(outroProgress*Math.PI));
+            c.rotate(-360*outroProgress, 0, -30);
+        }
         if (race.failure == World.Hazard.PRESS) {
             c.scale(1 + .21f * outroProgress, Math.max(.22f, 1 - 4 * outroProgress));
         }
@@ -438,6 +442,12 @@ final class SceneView extends View {
             }
         }
 
+        if (race.seconds - race.lastRing < 1.15 && !race.isOver()) {
+            float t = (float)(race.seconds-race.lastRing);
+            float ry = Math.max(hudTop+82, y-rise-92-18*t);
+            fillRound(c, x-60, ry-15, x+60, ry+6, 9, 0xe516203e);
+            centerText(c, "ANNEAU  +" + World.Race.RING_PRIZE, x, ry, 13, World.GOLD);
+        }
         drawProgress(c, w, hudTop);
         if (race.isOver()) drawRaceOutro(c, w, h, x, y, hudTop + 22);
         else if (countdown > 0) drawCountdown(c, w, h);
@@ -510,8 +520,12 @@ final class SceneView extends View {
             float x = (float) o.x - start;
             if (x < -o.width-90 || x > w+165) continue;
             float y = ground(bottom, o.x);
+            if (o.kind == World.Hazard.VENT) {
+                jet(c, x, y, i);
+                continue;
+            }
             if (o.pit()) {
-                float left = o.kind == World.Hazard.BRIDGE ? x-150 : x;
+                float left = o.mobile() ? x-(float)o.run() : x;
                 float right = x + (float) o.width;
                 if (y < h) {
                     box(c, left, y, right, h, 0xcf0d1127);
@@ -524,15 +538,45 @@ final class SceneView extends View {
                     line(c, right, y, right, h, 4, World.TEAL);
                 }
                 line(c, right, y, right+64, y, 4, World.TEAL);
-                if (o.kind == World.Hazard.BRIDGE) {
+                if (race.x < o.x && !race.airborne && !race.isOver() && race.approaching() == i) {
+                    int tint = race.projectedHeight(i, o.width) > 5 ? World.TEAL : World.PINK;
+                    for (int step=1; step<=12; step++) {
+                        float dx = (float)o.width * step / 12;
+                        float z = (float)race.projectedHeight(i, dx);
+                        if (z < 0) break;
+                        circle(c, x+dx, y-38-z, 2.9f, INK);
+                        circle(c, x+dx, y-38-z, 1.8f, tint);
+                    }
+                }
+                float rx = (float)o.ringX() - start, ry = y - (float)o.ringHeight();
+                if (!race.rings[i]) {
+                    outline(c, rx, ry, 29, 0x7affb232);
+                    outline(c, rx, ry, 26, World.GOLD);
+                    outline(c, rx, ry, 24, 0xffffefb8);
+                    for (int j=0; j<8; j++) {
+                        double a = j*Math.PI/4 + race.seconds*2;
+                        circle(c, rx+26*(float)Math.cos(a), ry+26*(float)Math.sin(a), 2.4f, World.GOLD);
+                    }
+                }
+                if (o.mobile()) {
                     float tip = y - (float) race.deck(i);
-                    line(c, left+42, y+92, x-44, tip+15, 13, STEEL);
-                    line(c, left+42, y+92, x-44, tip+15, 5, World.WHITE);
+                    if (o.kind == World.Hazard.SPRING) {
+                        float end = tip+22;
+                        for (int j=0; j<7; j++) {
+                            float sy = end + (y+64-end)*j/7;
+                            line(c, x-46, sy+4, x-18, sy, 4, 0xffff8035);
+                        }
+                        line(c, x-45, y+68, x-18, y+68, 8, STEEL);
+                        line(c, left, y+10, x, tip+10, 18, 0xff873956);
+                    } else {
+                        line(c, left+42, y+92, x-44, tip+15, 13, STEEL);
+                        line(c, left+42, y+92, x-44, tip+15, 5, World.WHITE);
+                    }
                     line(c, left, y+6, x, tip+6, 15, 0xff384969);
                     line(c, left, y, x, tip, 4, tip < y-10 ? World.TEAL : World.PINK);
                     for (int j=1; j<=6; j++) {
                         float u = j/7f;
-                        line(c, left+150*u-4, y+(tip-y)*u+4, left+150*u+1, y+(tip-y)*u+11, 4, World.GOLD);
+                        line(c, left+(x-left)*u-4, y+(tip-y)*u+4, left+(x-left)*u+1, y+(tip-y)*u+11, 4, World.GOLD);
                     }
                     circle(c, left, y+4, 10, INK);
                     circle(c, left, y+4, 5, World.WHITE);
@@ -577,15 +621,15 @@ final class SceneView extends View {
         double d = Math.max(0, o.x - race.x);
         if (d > Math.max(760, race.speed * 3.2)) return false;
         boolean gap = o.kind == World.Hazard.GAP;
-        boolean bridge = o.kind == World.Hazard.BRIDGE;
+        boolean bridge = o.mobile();
         boolean slow = race.speed < 35;
         boolean sensor = o.kind == World.Hazard.DOOR && race.triggered[i] < 0;
-        double eta = race.arrival(d);
-        boolean ready = gap ? race.speed >= 220 : bridge ? race.openingAt(i, eta) > .53
+        boolean ready = o.pit() ? race.projectedHeight(i, o.width) > 5
             : race.openingAt(i, race.arrival(Math.max(0,d-76))) > .61
                 && race.openingAt(i, race.arrival(d+76)) > .61;
         String action;
-        if (gap) action = "Élan 220+";
+        if (o.kind == World.Hazard.VENT && !ready && race.flame(i) < 8) action = "Jet à venir";
+        else if (gap) action = ready ? "Accélère" : "Recule pour l’élan";
         else if (sensor) action = d > 560 && !slow ? "Ralentis" : "Approche";
         else if (bridge && d < 90 && race.speed < 135) {
             ready = false;
@@ -835,7 +879,8 @@ final class SceneView extends View {
             mountains(c, w, h, scroll, 0xff433855, 67, 0.36f);
             for (int x = -170; x < w + 170; x += 210) {
                 float bx = x - wrap(scroll * 0.45f, 210);
-                float y = h * 0.76f;
+                volcanoes(c, w, h, scroll);
+        float y = h * 0.76f;
                 box(c, bx, y - 70, bx + 65, y + 20, 0xff3c2c48);
                 for (int j = 0; j < 3; j++) {
                     float d = j * 16;
@@ -860,6 +905,14 @@ final class SceneView extends View {
             canyon(c, w, h, scroll);
         } else if (trackIndex == 4) {
             glacier(c, w, h, scroll);
+        } else if (trackIndex == World.CALDERA) {
+            gradient(c, w, h, 0xff231335, 0xffff682d);
+            float sun = w*.74f;
+            finish(c, glow, sun-110, h*.35f-110, sun+110, h*.35f+110, 0);
+            circle(c, sun, h*.35f, 43, 0xffffcc83);
+            mountains(c, w, h, scroll, 0xff9b414c, 134, .10f);
+            volcanoes(c, w, h, scroll);
+            mountains(c, w, h, scroll, 0xff3d2339, 44, .48f);
         } else {
             foundry(c, w, h, scroll);
         }
@@ -869,6 +922,7 @@ final class SceneView extends View {
         gradient(c, w, h, 0xff613f65, 0xffffb279);
         circle(c, w * 0.73f, h * 0.33f, 43, 0xffffdd9d);
         mountains(c, w, h, scroll, 0xffac6460, 94, 0.14f);
+        volcanoes(c, w, h, scroll);
         float y = h * 0.76f;
         for (int i = -1; i < w / 184 + 2; i++) {
             float x = i * 184 - wrap(scroll * 0.34f, 184);
@@ -899,10 +953,85 @@ final class SceneView extends View {
         }
     }
 
+    private final Shader glow = new RadialGradient(.5f, .5f, .5f, 0xcaff8c2c, 0x00ff3021, Shader.TileMode.CLAMP);
+
+    private void volcanoes(Canvas c, float w, float h, float scroll) {
+        double clock = mode == RACE && race != null ? race.seconds : 1.4;
+        // A pair repeats as a unit so the cones keep their identity when scrolling back.
+        float shift = wrap(scroll*.24f, 708);
+        for (int j=-1; j<=w/354+3; j++) {
+            float x = 164 + j*354 - shift;
+            if (x < -230 || x > w+230) continue;
+            boolean hot = (j&1) == 0;
+            float y = h * (hot ? .39f : .48f);
+            float base = h*.89f;
+            polygon(c, 0xff542638, x-218,base, x-90,y+67, x-55,y+44, x-23,y, x+23,y,
+                x+66,y+52, x+106,y+77, x+211,base);
+            polygon(c, 0xff82323e, x-23,y, x-90,y+67, x-171,base, x-53,y+86, x-7,y);
+            polygon(c, 0xff321e35, x+13,y, x+23,y, x+66,y+52, x+106,y+77, x+211,base, x+81,base);
+            if (!hot) {
+                oval(c,x-23,y-4,x+23,y+5,0xff2e1d32);
+                continue;
+            }
+            for (int k=0; k<3; k++) {
+                float dx = (k-1)*42;
+                line(c,x+dx*.32f,y,x+dx,y+54,4,0xffe94c24);
+                line(c,x+dx,y+54,x+dx*1.65f-17,y+86,3,0xffff8530);
+            }
+            float pulse = (float)Math.max(0, Math.sin(clock*1.17));
+            for (int k=0; k<7; k++) {
+                float t = wrap((float)clock*.24f + k*.153f,1);
+                circle(c,x+58*t*t,y-113*t,8+27*t,alpha(0xff402235,(int)(130*(1-t))));
+            }
+            finish(c,glow,x-72,y-65,x+72,y+65,0);
+            oval(c,x-24,y-5,x+24,y+6,0xffffb343);
+            if (pulse > 0) fire(c,x,y,86*pulse,(float)clock);
+        }
+    }
+
+    private void jet(Canvas c, float x, float y, int i) {
+        float height = (float)race.flame(i);
+        boolean warning = height < 8 && race.openingAt(i,.7) < .5;
+        float time = (float)race.seconds;
+        int color = warning || height > 8 ? 0xffff6529 : World.TEAL;
+        polygon(c,0xff713442,x-48,y+21,x-18,y-5,x+18,y-5,x+48,y+21);
+        oval(c,x-23,y-6,x+23,y+4,INK);
+        line(c,x-20,y,x+20,y,4,color);
+        for (int k=-1; k<=1; k+=2) {
+            line(c,x+37*k,y,x+37*k,y-21,3,STEEL);
+            circle(c,x+37*k,y-22,4,color);
+        }
+        if (warning) {
+            for (int k=0; k<14; k++) {
+                float t = wrap(time*1.7f+k*.137f,1);
+                circle(c,x+(k%5-2)*7,y-42*t,2*(1-t),World.GOLD);
+            }
+        }
+        if (height > 0) fire(c,x,y,height,time);
+    }
+
+    private void fire(Canvas c, float x, float y, float height, float time) {
+        finish(c,glow,x-64,y-height-25,x+64,y+30,0);
+        for (int j=-2; j<=2; j++) {
+            float px = x+j*6;
+            float top = y-height*(1-.18f*Math.abs(j));
+            float sway = (float)Math.sin(time*15+j)*9;
+            polygon(c,0xebff4713,px-9,y,px+sway-6,top+height*.36f,px+sway*1.6f,top,px+9,y);
+            polygon(c,0xffffb720,px-6,y,px+sway,top+height*.19f,px+6,y);
+        }
+        polygon(c,0xfffff0ac,x-10,y,x,y-height*.65f,x+12,y);
+        for (int k=0;k<14;k++) {
+            float t=wrap(time*1.4f+k*.173f,1);
+            circle(c,x+(k%2==0?1:-1)*t*(19+k*2),y-height*(.5f+2.6f*t*(1-t)),
+                1.5f+k%3,k%2==0?World.GOLD:0xffff6125);
+        }
+    }
+
     private void foundry(Canvas c, float w, float h, float scroll) {
         gradient(c, w, h, 0xff302336, 0xffa34946);
         circle(c, w * 0.76f, h * 0.37f, 54, 0xffc75444);
         mountains(c, w, h, scroll, 0xff4f3546, 105, 0.20f);
+        volcanoes(c, w, h, scroll);
         float y = h * 0.81f;
         for (int i = -1; i < w / 178 + 2; i++) {
             float x = i * 178 - wrap(scroll * 0.38f, 178);

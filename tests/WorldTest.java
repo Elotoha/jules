@@ -4,6 +4,7 @@ public final class WorldTest {
     private static final double STEP = 1.0 / 60;
 
     public static void main(String[] args) {
+        assertLava();
         assertCrests();
         assertDoorImpacts();
         assertObstacles();
@@ -36,7 +37,7 @@ public final class WorldTest {
             World.Obstacle o = r.track.obstacles[i];
             if (o.kind == World.Hazard.GAP) return r.speed > 295;
             if (o.x - r.x < 1900 && r.speed > 295 && braking != i) return true;
-            double stop = o.kind == World.Hazard.BRIDGE ? 240 : 166;
+            double stop = o.mobile() ? 240 : 166;
             if (o.x - r.x <= stop + r.speed * r.speed / (2 * r.vehicle.setup.brake)) braking = i;
             double open = r.opening(i);
             boolean rising = open > previous;
@@ -105,6 +106,35 @@ public final class WorldTest {
         check(retry.jumps > 0, "Recul puis reprise d’élan pour sauter");
     }
 
+    private static void assertLava() {
+        double dt = World.Replay.STEP;
+        World.Race hot = create(World.CALDERA, 0, 0, 0);
+        World.Obstacle vent = hot.track.obstacles[0];
+        hot.x = vent.x;
+        hot.seconds = vent.period * .75;
+        hot.step(dt, false, false, false, false);
+        check(hot.failure == World.Hazard.VENT, "Les flammes touchent le véhicule au sol");
+
+        World.Race cold = create(World.CALDERA, 0, 0, 0);
+        cold.x = vent.x;
+        cold.seconds = vent.period * .25;
+        cold.step(dt, false, false, false, false);
+        check(!cold.isOver() && cold.flame(0) == 0, "Passage sûr entre les jets");
+
+        World.Race jump = create(World.CALDERA, 0, 0, 0);
+        int i = 2;
+        World.Obstacle ramp = jump.track.obstacles[i];
+        jump.x = ramp.x - 1;
+        jump.speed = 265;
+        jump.seconds = ramp.period * .75 - i*.73;
+        check(jump.projectedHeight(i, ramp.width) < 0, "Saut trop court en position basse");
+        jump.seconds = ramp.period * .25 - i*.73;
+        check(jump.projectedHeight(i, ramp.width) > 5, "Trajectoire dégagée en position haute");
+        for (int tick=0; tick<100; tick++) jump.step(dt, true, false, false, false);
+        check(!jump.isOver() && jump.ringCount == 1 && jump.rings[i], "Anneau traversé une seule fois");
+        check(jump.collected() == jump.coins + World.Race.RING_PRIZE, "Prime de l’anneau");
+    }
+
     private static void assertCrests() {
         for (int level = 0; level < World.TRACKS.length; level++) {
             for (double dt : new double[]{STEP, World.Replay.STEP}) {
@@ -169,13 +199,13 @@ public final class WorldTest {
                 World.Race test = create(level, 0, 0, 0);
                 test.x = o.x - 1;
                 test.speed = o.kind == World.Hazard.GAP ? 65 : 265;
-                if (o.kind == World.Hazard.PRESS || o.kind == World.Hazard.BRIDGE) {
+                if (o.kind == World.Hazard.PRESS || o.kind == World.Hazard.VENT || o.mobile()) {
                     test.seconds = 2.75 * o.period - i * .73;
                 }
                 test.coins = 3;
                 for (int k=0; k<150 && !test.isOver(); k++) test.step(dt, false, false, false, false);
                 check(test.failure == o.kind && test.reward() >= 3, "Collision attendue " + o.kind);
-                if (o.kind == World.Hazard.BRIDGE) {
+                if (o.mobile()) {
                     World.Race clear = create(level, 0, 0, 0);
                     clear.x = o.x - 1;
                     clear.speed = 265;

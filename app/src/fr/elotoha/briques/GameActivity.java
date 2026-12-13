@@ -72,7 +72,7 @@ public final class GameActivity extends Activity {
     private World.Replay replay;
     private int previousBest;
 
-    private String replayKey() { return "ghostV5_" + track; }
+    private String replayKey() { return "ghostV6_" + track; }
     private LinearLayout root, header;
     private TextView walletLabel, workshopSubtitle, vehicleStats;
     private TextView raceProgress, raceSpeed, raceWarning;
@@ -90,7 +90,7 @@ public final class GameActivity extends Activity {
         balance = profile.getInt("balance", 0);
         openPilots = profile.getInt("pilots", 1);
         openCars = profile.getInt("cars", 1);
-        openTracks = profile.getInt("tracks", 1);
+        openTracks = profile.getInt("tracks", 1) | (1 << World.CALDERA);
         pilot = profile.getInt("pilot", 0);
         migrateOutfit();
         car = profile.getInt("car", 0);
@@ -562,7 +562,9 @@ public final class GameActivity extends Activity {
         scene.setMedal(bestMedal(track));
         addPreviewAction("Guide", this::showRacingGuide);
         Button selected = null;
-        for (int i = 0; i < World.TRACKS.length; i++) {
+        for (int row = 0; row < World.TRACKS.length; row++) {
+            // Keep the bonus circuit visible above the fold.
+            int i = row == 0 ? 0 : row == 1 ? World.CALDERA : row - 1;
             final int choice = i;
             LinearLayout options = optionRow(menu);
             String name = levelName(i);
@@ -582,7 +584,7 @@ public final class GameActivity extends Activity {
             });
             if (i == track) selected = entry;
         }
-        if (selected != null && track > 2) {
+        if (selected != null && track >= 2 && track != World.CALDERA) {
             ScrollView scroll = workshopScroll;
             Button entry = selected;
             scroll.post(() -> {
@@ -601,6 +603,8 @@ public final class GameActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Piloter et franchir les obstacles")
             .setMessage("Maintiens le frein une demi-seconde à l’arrêt pour reculer. Les deux pédales ensemble immobilisent la voiture.\n\n"
                 + "Freine avant le marteau et la porte. La porte démarre son cycle à 450 m. Repars dès que le passage s’ouvre.\n\n"
+                + "Les braises annoncent les jets de lave. Attends que la flamme retombe pour traverser.\n\n"
+                + "Les pointillés estiment ton saut à plein gaz. Vise le turquoise pour traverser. Traverse les anneaux dorés en vol pour gagner 12 pièces chacun.\n\n"
                 + "Les gouffres exigent un saut. Vise au moins 220 au compteur. Sur la bascule, décolle quand le pont monte.\n\n"
                 + "Prends de l’élan sur les tremplins bleus. Incline le véhicule juste avant le décollage. En vol, le bouton opposé aide à revenir à plat.\n\n"
                 + "Une figure suivie d’un atterrissage droit rapporte des pièces et un turbo. Garde GAZ enfoncé pour en profiter.\n\n"
@@ -609,7 +613,7 @@ public final class GameActivity extends Activity {
             .setPositiveButton("Jouer", null).show();
     }
 
-    private static String levelName(int level) { return (level + 1) + "  ·  " + World.TRACKS[level].name; }
+    private static String levelName(int level) { return (level == World.CALDERA ? "Bonus" : Integer.toString(level + 1)) + "  ·  " + World.TRACKS[level].name; }
 
     private void startRace() {
         race = new World.Race(World.TRACKS[track], vehicle(car));
@@ -847,6 +851,7 @@ public final class GameActivity extends Activity {
         int tricks = race.tricks;
         int landings = race.cleanLandings;
         int wheelFigures = race.wheelFigures;
+        int rings = race.ringCount;
         scene.setDriving((gas && !brake) || race.speed < 0, brake && race.speed >= 0);
         if (lastFrame != 0 && (race.seconds > 0 || gas || front || rear)) {
             raceStepRemainder += Math.min(0.13, (now - lastFrame) / 1000.0);
@@ -863,7 +868,7 @@ public final class GameActivity extends Activity {
                 scene.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             } else if (race.jumps > jumps) audio.play(GameAudio.Cue.JUMP);
             else if (race.cleanLandings > landings) audio.play(GameAudio.Cue.LANDING);
-            if (race.wheelFigures > wheelFigures) scene.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            if (race.wheelFigures > wheelFigures || race.ringCount > rings) scene.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             if (now >= nextEngineUpdate) {
                 audio.updateEngine(race.speed, (gas && !brake) || race.speed < 0, race.airborne);
                 nextEngineUpdate = now + 32;
@@ -951,6 +956,8 @@ public final class GameActivity extends Activity {
         addText(menu, "Médaille " + raceMedal.label + "   ·   +" + (race.reward() + medalPrize) + " pièces", 19, raceMedal.color);
         addText(menu, race.coins + " ramassées   ·   " + race.wheelCoins + " de levées   ·   "
             + race.stuntCoins + " de sauts   ·   " + race.bonus() + " d’arrivée", 13, MUTED);
+        if (race.ringCount > 0) addText(menu, "Anneaux  ×" + race.ringCount + "   ·   +"
+            + race.ringCount * World.Race.RING_PRIZE + " pièces", 14, World.GOLD);
         if (medalPrize > 0) addText(menu, "Nouvelle médaille  +" + medalPrize + " pièces", 14, World.TEAL);
         addText(menu, race.wheelFigures + " levée(s) validée(s)   ·   " + race.tricks + " figure(s) en l’air", 13, TEXT);
         if (nextLevelUnlocked) addText(menu, "Débloqué : " + World.TRACKS[track + 1].name, 15, World.TEAL);

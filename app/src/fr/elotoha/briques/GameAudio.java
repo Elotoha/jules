@@ -12,7 +12,7 @@ final class GameAudio {
     private final SoundPool pool;
     private final MediaPlayer intro;
     private static final int[] MUSIC = {R.raw.circuit_0, R.raw.circuit_1, R.raw.circuit_2,
-        R.raw.circuit_3, R.raw.circuit_4, R.raw.circuit_5};
+        R.raw.circuit_3, R.raw.circuit_4, R.raw.circuit_5, R.raw.circuit_6};
     private MediaPlayer music;
     private final AudioAttributes attributes;
     private final int[] effects;

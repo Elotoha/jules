@@ -209,6 +209,8 @@ final class World {
     }
 
     enum Hazard {
+        VENT("Geyser", "Jet de lave", "Les braises annoncent le jet. Attends que les flammes retombent."),
+        SPRING("Tremplin", "Saut trop court", "Recule et prends ton élan. Vise le haut de la montée du tremplin."),
         PRESS("Marteau", "Véhicule écrasé", "Passe sous le marteau quand il remonte."),
         DOOR("Porte", "Porte fermée", "Freine à l’approche du capteur et attends l’ouverture."),
         GAP("Ravin", "Chute", "Prends plus d’élan avant le tremplin."),
@@ -231,7 +233,11 @@ final class World {
             this.width = width;
             this.period = period;
         }
-        boolean pit() { return kind == Hazard.GAP || kind == Hazard.BRIDGE; }
+        boolean mobile() { return kind == Hazard.BRIDGE || kind == Hazard.SPRING; }
+        double run() { return kind == Hazard.SPRING ? 108 : 150; }
+        boolean pit() { return kind == Hazard.GAP || mobile(); }
+        double ringX() { return x + width * .62; }
+        double ringHeight() { return kind == Hazard.SPRING ? 145 : kind == Hazard.BRIDGE ? 132 : 103; }
     }
 
     static final class Track {
@@ -286,7 +292,7 @@ final class World {
                 for (Obstacle obstacle : obstacles) {
                     double delta = position - obstacle.x;
                     if (!obstacle.pit() && Math.abs(delta) < 100) height = 42;
-                    if (obstacle.kind == Hazard.BRIDGE && delta > -150 && delta < 120) height = 84;
+                    if (obstacle.mobile() && delta > -obstacle.run() && delta < 120) height = 84;
                 }
                 coinHeights[i] = ground(position) + height;
             }
@@ -346,10 +352,19 @@ final class World {
         return new Obstacle(Hazard.BRIDGE, lip(segment), width, period);
     }
 
+    private static Obstacle spring(int segment, double width, double period) {
+        return new Obstacle(Hazard.SPRING, lip(segment), width, period);
+    }
+
+    private static Obstacle vent(int segment, double period) {
+        return new Obstacle(Hazard.VENT, lip(segment) - 440, 0, period);
+    }
+
+    static final int CALDERA = 6;
     static final Track[] TRACKS = {
         new Track("Base Lunaire", TEAL, 0xff3d455e, 1.00, 52, 18, 83,
             new int[]{2, 8, 15, 23, 31, 39, 47},
-            new Obstacle[]{press(15, 5.4), gap(15, 144), door(23, 5.4), bridge(31, 165, 6.2), press(47, 5)},
+            new Obstacle[]{press(15, 5.4), gap(15, 144), door(23, 5.4), bridge(31, 165, 6.2), press(47, 5), spring(47, 188, 6.4)},
             0, 0, 32, -40, 58, 21, -54, 46, 8, -24),
         new Track("Temple des Nuages", PURPLE, 0xff53425a, 1.02, 56, 23, 106,
             new int[]{2, 6, 13, 20, 27, 34, 41, 49},
@@ -361,7 +376,7 @@ final class World {
             0, 0, -36, 44, 75, -57, 48, -50, 33, 99, -55),
         new Track("Canyon Solaire", 0xffffad6f, 0xff884e44, 1.06, 64, 46, 143,
             new int[]{2, 7, 14, 21, 28, 35, 42, 49, 57},
-            new Obstacle[]{press(14, 4.9), gap(14, 158), door(21, 4.9), bridge(28, 176, 5.7), press(42, 4.6), gap(42, 185), door(49, 4.9)},
+            new Obstacle[]{press(14, 4.9), gap(14, 158), door(21, 4.9), bridge(28, 176, 5.7), press(42, 4.6), gap(42, 185), door(49, 4.9), vent(57, 5.2), spring(57, 208, 5.9)},
             0, 0, 77, -46, -72, 47, 98, 21, -61, 93, -20),
         new Track("Glacier Boréal", 0xffacebff, 0xff386486, 1.09, 70, 57, 159,
             new int[]{5, 9, 16, 23, 30, 37, 44, 51, 59, 65},
@@ -369,8 +384,13 @@ final class World {
             0, 0, -75, -78, 20, 105, 51, -69, 84, 52, -92),
         new Track("Fonderie Volcanique", 0xffff8762, 0xff45313d, 1.12, 76, 62, 181,
             new int[]{3, 5, 12, 19, 26, 33, 40, 47, 54, 62, 69},
-            new Obstacle[]{door(12, 4.6), press(19, 4.6), gap(19, 170), bridge(26, 182, 5.2), press(40, 4.3), gap(40, 185), door(47, 4.6), bridge(54, 184, 5.2), press(62, 4.4), gap(69, 188)},
-            0, 0, 74, 112, -76, 108, 12, -95, 55, 103, -90)
+            new Obstacle[]{door(12, 4.6), press(19, 4.6), gap(19, 170), bridge(26, 182, 5.2), press(40, 4.3), gap(40, 185), door(47, 4.6), bridge(54, 184, 5.2), vent(62, 4.8), gap(69, 188)},
+            0, 0, 74, 112, -76, 108, 12, -95, 55, 103, -90),
+        new Track("Caldeira", 0xffff9461, 0xff523342, 1.05, 66, 92, 123,
+            new int[]{2, 8, 15, 22, 30, 37, 45, 53, 61},
+            new Obstacle[]{vent(8, 5.8), gap(15, 161), spring(22, 190, 6.2), door(30, 5.4),
+                vent(45, 5.2), gap(45, 174), spring(53, 213, 5.8), vent(61, 4.9), spring(61, 220, 5.5)},
+            0, 0, 35, -45, 40, 16, -25, 16, 5, 20)
     };
 
     // One hexadecimal input mask per physics tick. Change the storage key
@@ -453,7 +473,10 @@ final class World {
         int wheelCoins;
         int wheelFigures;
         int coins;
-        final boolean[] taken;
+        final boolean[] taken, rings;
+        int ringCount;
+        double lastRing = -10;
+        static final int RING_PRIZE = 12;
         final double[] triggered;
         double brakeHold;
         Hazard failure;
@@ -475,6 +498,7 @@ final class World {
 
         Race(Track track, Vehicle vehicle) {
             this.track = track;
+            rings = new boolean[track.obstacles.length];
             taken = new boolean[track.coins.length];
             triggered = new double[track.obstacles.length];
             java.util.Arrays.fill(triggered, -1);
@@ -507,6 +531,18 @@ final class World {
         }
 
         private void collect() {
+            if (airborne) {
+                for (int i = 0; i < rings.length; i++) {
+                    Obstacle o = track.obstacles[i];
+                    if (rings[i] || !o.pit() || Math.abs(o.ringX() - x) > 24) continue;
+                    double target = track.ground(o.x) + o.ringHeight();
+                    if (Math.abs(altitude + 38 - target) <= 23) {
+                        rings[i] = true;
+                        ringCount++;
+                        lastRing = seconds;
+                    }
+                }
+            }
             double center = track.contactHeight(x) + rideHeight() + 38;
             double tilt = Math.sin(Math.toRadians(pitch));
             for (int i = firstCoin(x - 48); i < taken.length && track.coins[i] <= x + 48; i++) {
@@ -538,7 +574,7 @@ final class World {
                 t -= 1.45 + o.period * .04;
             } else t += i * .73;
             double wave = Math.sin(2 * Math.PI * t / o.period);
-            if (o.kind == Hazard.BRIDGE) return .5 + .5 * wave;
+            if (o.mobile()) return .5 + .5 * wave;
             return clamp(.5 + 2.2 * wave, 0, 1);
         }
 
@@ -552,7 +588,42 @@ final class World {
                 : (cruise-v)/a + (distance-toCruise)/cruise;
         }
 
-        double deck(int i) { return 85 * opening(i) - 30; }
+        double deck(int i) { return deckAt(i, 0); }
+
+        private double deckAt(int i, double delay) {
+            double phase = openingAt(i, delay);
+            return track.obstacles[i].kind == Hazard.SPRING ? 56 * phase : 85 * phase - 30;
+        }
+
+        private double impulse(int i, double height, double vx) {
+            double power;
+            if (i < 0) power = 60 + Math.min(112, (vx - 103) * .88);
+            else if (track.obstacles[i].kind == Hazard.SPRING) power = 22 + height * 3.1 + .08 * vx;
+            else power = 46 + height * 2.7 + .13 * vx;
+            return power * vehicle.setup.impulse;
+        }
+
+        // Height above the far bank if the driver accelerates from here.
+        // The airborne drag law is approximated over the short crossing.
+        double projectedHeight(int i, double dx) {
+            Obstacle o = track.obstacles[i];
+            double d = Math.max(0, o.x - x);
+            double eta = arrival(d);
+            double accel = vehicle.acceleration * track.pace - 14;
+            double vx = Math.min(Math.max(0, speed) + accel * eta,
+                Math.max(speed, vehicle.topSpeed * track.pace));
+            if (vx < 103) return -100;
+            double height = o.mobile() ? deckAt(i, eta) : 0;
+            if (height < -4) return -100;
+            double vy = impulse(o.mobile() ? i : -1, height, vx);
+            double t = dx / vx;
+            t += (.011 + 1 / vx) * t * t;
+            return height + 4 + vy*t - .5*FLIGHT_GRAVITY*t*t;
+        }
+
+        double flame(int i) {
+            return 132 * clamp(1 - opening(i) * 2, 0, 1);
+        }
 
         int approaching() {
             for (int i = 0; i < track.obstacles.length; i++) {
@@ -571,6 +642,10 @@ final class World {
                         failure = o.kind;
                     }
                 } else {
+                    if (o.kind == Hazard.VENT) {
+                        if (Math.abs(d) < 52 && flame(i) > airHeight() + 8) failure = o.kind;
+                        continue;
+                    }
                     if (o.kind == Hazard.DOOR && triggered[i] < 0 && d <= 450) triggered[i] = seconds;
                     double height = 67 + 65 * Math.abs(Math.sin(Math.toRadians(pitch))) + airHeight();
                     double overlap = height - opening(i) * 154;
@@ -598,7 +673,7 @@ final class World {
         int bridgeAt(double position) {
             for (int i = 0; i < track.obstacles.length; i++) {
                 Obstacle o = track.obstacles[i];
-                if (o.kind == Hazard.BRIDGE && position >= o.x - 150 && position <= o.x) return i;
+                if (o.mobile() && position >= o.x - o.run() && position <= o.x) return i;
             }
             return -1;
         }
@@ -606,7 +681,7 @@ final class World {
         double rideHeight() {
             if (airborne) return airHeight();
             int i = bridgeAt(x);
-            return i < 0 ? 0 : deck(i) * (1 - (track.obstacles[i].x - x) / 150);
+            return i < 0 ? 0 : deck(i) * (1 - (track.obstacles[i].x - x) / track.obstacles[i].run());
         }
 
         private void updateSpeed(double dt, boolean throttle, boolean brake) {
@@ -722,13 +797,12 @@ final class World {
                     airborne = true;
                     altitude = track.contactHeight(nextX) + 4;
                     launchAngle = track.angle(nextX);
-                    verticalSpeed = (60 + Math.min(112, (speed - 103) * 0.88)) * vehicle.setup.impulse;
+                    double height = bridge >= 0 ? deck(bridge) : 0;
                     if (bridge >= 0) {
-                        double height = deck(bridge);
                         altitude += height;
-                        launchAngle = Math.toDegrees(Math.atan(height / 150));
-                        verticalSpeed = (46 + height * 2.7 + .13 * speed) * vehicle.setup.impulse;
+                        launchAngle = Math.toDegrees(Math.atan(height / track.obstacles[bridge].run()));
                     }
+                    verticalSpeed = impulse(bridge, height, speed);
                     flightSeconds = 0;
                     manualLaunch = wheelDirection != 0;
                     trickAttempt = manualLaunch && Math.abs(pitch) >= 25;
@@ -820,7 +894,7 @@ final class World {
             double road = track.angle(position);
             if (!airborne) {
                 int bridge = bridgeAt(position);
-                return bridge < 0 ? road : Math.toDegrees(Math.atan(deck(bridge) / 150));
+                return bridge < 0 ? road : Math.toDegrees(Math.atan(deck(bridge) / track.obstacles[bridge].run()));
             }
             double arc = launchAngle * Math.exp(-flightSeconds * 4) + verticalSpeed * 0.07;
             if (crestFlight) {
@@ -836,7 +910,7 @@ final class World {
 
         int bonus() { return finished ? 18 : 0; }
 
-        int collected() { return coins + stuntCoins + wheelCoins; }
+        int collected() { return coins + stuntCoins + wheelCoins + ringCount * RING_PRIZE; }
 
         int reward() { return collected() + bonus(); }
     }
