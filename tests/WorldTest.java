@@ -4,6 +4,8 @@ public final class WorldTest {
     private static final double STEP = 1.0 / 60;
 
     public static void main(String[] args) {
+        assertObstacles();
+        assertReverse();
         assertReplay();
         assertControls();
         assertGravity();
@@ -20,33 +22,122 @@ public final class WorldTest {
         System.out.printf("OK — commandes, levées avant/arrière, sauts, turbo, médailles, pièces et %d combinaisons véhicule/niveau.%n", combinations);
     }
 
+    // Approach each moving obstacle with a full stop, then launch as it opens.
+    // Only the normal pedals are used. No change to time, vehicle or obstacle state.
+    private static final class Driver {
+        int braking = -1, passed = -1;
+        double previous;
+        boolean brake(World.Race r) {
+            int i = r.approaching();
+            if (i < 0) return false;
+            if (passed == i) return r.speed > 295;
+            World.Obstacle o = r.track.obstacles[i];
+            if (o.kind == World.Hazard.GAP) return r.speed > 295;
+            if (o.x - r.x < 1900 && r.speed > 295 && braking != i) return true;
+            double stop = o.kind == World.Hazard.BRIDGE ? 240 : 166;
+            if (o.x - r.x <= stop + r.speed * r.speed / (2 * r.vehicle.setup.brake)) braking = i;
+            double open = r.opening(i);
+            boolean rising = open > previous;
+            previous = open;
+            if (braking == i && r.speed == 0 && rising && open >= .44 && open < .78) passed = i;
+            return braking == i && passed != i;
+        }
+    }
+
+    private static void drive(World.Replay recorder, int delay) {
+        Driver driver = new Driver();
+        for (int i = 0; i < 30000 && !recorder.player.isOver(); i++) {
+            recorder.step(true, i < delay || driver.brake(recorder.player), false, false);
+        }
+    }
+
     private static void assertReplay() {
         for (int level = 0; level < World.TRACKS.length; level++) {
             World.Race original = create(level, 0, 0, 0);
             World.Replay first = new World.Replay(original, "");
-            for (int i = 0; i < 30000 && !original.isOver(); i++) {
-                first.step(true, i < 60, i >= 130 && i < 152, i >= 260 && i < 280);
-            }
+            drive(first, 1200);
             String saved = first.improvement();
-            check(saved != null, "Premier parcours enregistré");
+            check(saved != null, "Premier parcours " + level + " " + original.failure + " à " + original.x);
             World.Replay replay = new World.Replay(create(level, 1, 1, 1), saved);
             World.Race reference = create(level, 0, 0, 0);
+            Driver driver = new Driver();
             for (int i = 0; i < saved.length() - 3; i++) {
-                reference.step(World.Replay.STEP, true, i < 60, i >= 130 && i < 152, i >= 260 && i < 280);
+                reference.step(World.Replay.STEP, true, i < 1200 || driver.brake(reference), false, false);
                 replay.step(false, true, false, false);
                 check(reference.x == replay.ghost.x && reference.pitch == replay.ghost.pitch
                     && reference.airHeight() == replay.ghost.airHeight(), "Trajectoire fidèle");
             }
             check(replay.ghost.finished && replay.player.collected() == 0, "Fantôme indépendant");
-            for (int i = 0; i < 30000 && !replay.player.isOver(); i++) replay.step(true, false, false, false);
+            drive(replay, 0);
             check(replay.player.finished && replay.improvement() == null, "Temps plus lent ignoré");
             World.Replay fast = new World.Replay(create(level, 0, 0, 0), saved);
-            for (int i = 0; i < 30000 && !fast.player.isOver(); i++) fast.step(true, false, false, false);
+            drive(fast, 0);
             check(fast.improvement() != null, "Meilleur temps remplacé");
             World.Replay crash = new World.Replay(create(level, 0, 0, 0), saved);
-            for (int i = 0; i < 500 && !crash.player.isOver(); i++) crash.step(true, false, true, false);
-            check(crash.player.rolledOver && crash.improvement() == null, "Défaite ignorée");
+            for (int i = 0; i < 18000 && !crash.player.isOver(); i++) crash.step(true, false, false, false);
+            check(crash.player.failure != null && crash.improvement() == null, "Tout à fond ne suffit pas");
+            check(crash.player.collected() == crash.player.reward(), "Les gains sont conservés");
         }
+    }
+
+    private static void assertReverse() {
+        World.Race r = create(0, 0, 0, 0);
+        double dt = World.Replay.STEP;
+        for (int i=0; i<114; i++) r.step(dt, true, false, false, false);
+        while (r.speed > 0) r.step(dt, false, true, false, false);
+        double stopped = r.x;
+        int gains = r.coins;
+        for (int i=0; i<50; i++) r.step(dt, false, true, false, false);
+        check(r.speed == 0 && r.x == stopped, "Freinage bref sans recul");
+        for (int i=0; i<330; i++) r.step(dt, false, true, false, false);
+        check(r.speed == 0 && r.x == 70 && stopped > r.x && gains > 0, "Recul jusqu’au départ");
+        for (int i=0; i<110; i++) r.step(dt, true, false, false, false);
+        check(r.coins == gains, "Aucune pièce en double sur le retour");
+
+        World.Race retry = create(0, 0, 0, 0);
+        retry.x = retry.track.ramps[0] + 10;
+        retry.nextRamp = 1;
+        for (int i=0; i<310; i++) retry.step(dt, false, true, false, false);
+        check(retry.nextRamp == 0 && retry.speed < 0, "Tremplin réarmé");
+        for (int i=0; i<310; i++) retry.step(dt, true, false, false, false);
+        check(retry.jumps > 0, "Recul puis reprise d’élan pour sauter");
+    }
+
+    private static void assertObstacles() {
+        double dt = World.Replay.STEP;
+        for (int level=0; level<World.TRACKS.length; level++) {
+            World.Track track = World.TRACKS[level];
+            double steepest = 0;
+            for (double x=0; x<track.length; x+=12) steepest = Math.max(steepest,track.slope(x));
+            check(steepest > 1, "Au moins une montée de plus de 45 degrés");
+            for (int i=0; i<track.obstacles.length; i++) {
+                World.Obstacle o = track.obstacles[i];
+                World.Race test = create(level, 0, 0, 0);
+                test.x = o.x - 1;
+                test.speed = o.kind == World.Hazard.GAP ? 65 : 265;
+                if (o.kind == World.Hazard.PRESS || o.kind == World.Hazard.BRIDGE) {
+                    test.seconds = 2.75 * o.period - i * .73;
+                }
+                test.coins = 3;
+                for (int k=0; k<150 && !test.isOver(); k++) test.step(dt, false, false, false, false);
+                check(test.failure == o.kind && test.reward() >= 3, "Collision attendue " + o.kind);
+                if (o.kind == World.Hazard.BRIDGE) {
+                    World.Race clear = create(level, 0, 0, 0);
+                    clear.x = o.x - 1;
+                    clear.speed = 265;
+                    clear.seconds = 2.25 * o.period - i * .73;
+                    for (int k=0; k<150; k++) clear.step(dt, false, false, false, false);
+                    check(!clear.isOver() && clear.x > o.x + o.width, "Bascule levée au bon moment");
+                }
+            }
+        }
+        World.Race low = create(0, 0, 0, 0);
+        World.Race high = create(0, 0, 0, 0);
+        low.x = high.x = low.track.coins[17] - 33;
+        high.pitch = 40;
+        low.step(dt, false, false, false, false);
+        high.step(dt, false, false, false, false);
+        check(!low.taken[17] && high.taken[17], "Une pièce haute demande une levée");
     }
 
     private static void assertControls() {
@@ -78,13 +169,13 @@ public final class WorldTest {
 
         for (boolean front : new boolean[]{true, false}) {
             World.Race lift = create(0, 0, 0, 0);
-            lift.speed = 80;
+            lift.speed = 36;
             for (int i = 0; i < 120; i++) lift.step(dt, true, false, front, !front);
             double angle = Math.abs(lift.pitch);
             check(angle > 48 && angle < 60, "Une seconde laisse une marge de correction.");
             for (int i = 0; i < 22; i++) lift.step(dt, true, false, !front, front);
             check(Math.abs(lift.pitch) < angle, "Une contre-pression corrige la rotation.");
-            for (int i = 0; i < 140; i++) lift.step(dt, true, false, false, false);
+            for (int i = 0; i < 140; i++) lift.step(dt, false, false, false, false);
             check(!lift.rolledOver && lift.wheelFigures == 1, "Une correction préserve la levée.");
         }
 
@@ -98,7 +189,7 @@ public final class WorldTest {
         for (World.Setup setup : World.Setup.values()) {
             World.Race run = new World.Race(World.TRACKS[0], new World.Vehicle(0, 0, 0, 0, setup));
             World.Replay recorder = new World.Replay(run, "");
-            for (int i = 0; i < 16000 && !run.isOver(); i++) recorder.step(true, false, false, false);
+            drive(recorder, 0);
             World.Replay next = new World.Replay(create(0, 0, 0, 0), recorder.improvement());
             check(next.ghost.vehicle.setup == setup, "Le fantôme conserve le réglage.");
         }
@@ -139,7 +230,7 @@ public final class WorldTest {
         check(race.track.slope(race.x) < -0.3, "Le point d’essai doit être en descente.");
         for (int i = 0; i < 60; i++) race.step(STEP, false, false, false, false);
         check(race.x > 600 && race.speed > 30, "Le véhicule avance et accélère seul dans une descente.");
-        for (int i = 0; i < 60; i++) race.step(STEP, false, true, false, false);
+        for (int i = 0; i < 60; i++) race.step(STEP, true, true, false, false);
         check(race.speed == 0, "Le frein immobilise le véhicule en descente.");
     }
 
@@ -160,7 +251,7 @@ public final class WorldTest {
 
     private static void assertRollover(boolean front) {
         World.Race race = create(0, 0, 0, 0);
-        for (int i = 0; i < 270; i++) race.step(STEP, true, false, false, false);
+        for (int i = 0; i < 232; i++) race.step(STEP, true, false, false, false);
         for (int i = 0; i < 180 && !race.isOver(); i++) race.step(STEP, true, false, front, !front);
         check(race.rolledOver && !race.finished && race.speed == 0, "Un retournement arrête immédiatement la course.");
         check(front ? race.pitch > 85 : race.pitch < -85, "Le retournement suit la direction de la levée.");
@@ -198,24 +289,29 @@ public final class WorldTest {
         check(race.jumps >= 2 && height > 30, "Les tremplins soulèvent réellement le véhicule.");
         check(race.tricks == 2 && race.cleanLandings >= 2 && race.streak == 2, "Incliner puis relâcher valide une série.");
         check(race.stuntCoins == 14 && race.boost > 2, "Les figures rapportent 6 puis 8 pièces et déclenchent un turbo.");
-        for (int i = 0; i < 120 && !race.isOver(); i++) race.step(STEP, true, false, false, false);
+        for (int i = 0; i < 52 && !race.isOver(); i++) race.step(STEP, true, false, false, false);
         check(race.speed > race.vehicle.topSpeed + 30, "Le turbo améliore réellement la vitesse.");
-        for (int i = 0; i < 160 && !race.isOver(); i++) race.step(STEP, true, false, true, false);
+        for (int i = 0; i < 160 && !race.isOver(); i++) race.step(STEP, true, true, true, false);
         check(race.rolledOver && race.reward() == race.coins + 14, "La casse conserve le gain des figures.");
 
         World.Race straight = create(0, 0, 0, 0);
         World.Race styled = create(0, 0, 0, 0);
-        for (int i = 0; i < 6000 && !(straight.isOver() && styled.isOver()); i++) {
+        for (int i = 0; i < 6000 && styled.x < 2750; i++) {
             straight.step(STEP, true, false, false, false);
             boolean tilt = !styled.airborne && styled.nextRamp < styled.track.ramps.length
                 && styled.track.ramps[styled.nextRamp] - styled.x < styled.speed * 0.55;
             styled.step(STEP, true, false, tilt, false);
         }
-        check(straight.finished && styled.finished && styled.seconds < straight.seconds && styled.tricks > 0,
+        check(styled.x > straight.x && styled.tricks > 0,
             "Une course avec des figures peut améliorer le chrono.");
     }
 
     private static void assertWheelFigures() {
+        World.Race launch = create(0, 0, 0, 0);
+        for (int i=0; i<500 && launch.speed < 65; i++) launch.step(World.Replay.STEP, true, false, false, false);
+        for (int i=0; i<150 && launch.pitch < 32; i++) launch.step(World.Replay.STEP, true, false, true, false);
+        for (int i=0; i<160 && launch.jumps == 0; i++) launch.step(World.Replay.STEP, true, false, false, false);
+        check(launch.wheelCoins > 0, "Même sous accélération, relâcher valide la levée avant le tremplin");
         World.Race front = driveWheelFigure(true, 0.55);
         World.Race rear = driveWheelFigure(false, 0.55);
         World.Race higher = driveWheelFigure(true, 0.74);
@@ -253,7 +349,7 @@ public final class WorldTest {
         }
         check(race.wheelDirection != 0 && race.wheelCoins == 0, "Le compteur évolue avant la validation.");
         for (int i = 0; i < 105 && race.wheelFigures == 0 && !race.isOver(); i++) {
-            race.step(STEP, true, false, false, false);
+            race.step(STEP, false, false, false, false);
         }
         check(race.wheelFigures == 1 && race.wheelCoins > 0, "Reposer les roues valide un seul bonus.");
         return race;
@@ -281,12 +377,13 @@ public final class WorldTest {
                 for (int wheels = 0; wheels < World.WHEELS.length; wheels++) {
                     for (int motor = 0; motor < World.MOTORS.length; motor++) {
                         World.Race race = new World.Race(World.TRACKS[track], new World.Vehicle(car, wheels, motor, 0, setup));
+                        Driver driver = new Driver();
                         for (int frame = 0; frame < 14400 && !race.isOver(); frame++) {
-                            race.step(STEP, true, false, false, false);
+                            race.step(STEP, true, driver.brake(race), false, false);
                         }
-                        if (!race.finished || race.coins != race.track.coins.length || race.jumps == 0
+                        if (!race.finished || race.coins == 0 || race.coins >= race.track.coins.length || race.jumps == 0
                             || race.cleanLandings == 0 || race.reward() <= race.coins) {
-                            throw new AssertionError("Termine avec toutes les pièces et le bonus : niveau "
+                            throw new AssertionError("Échec " + race.failure + " à " + race.x + " réglage " + setup + " niveau "
                                 + (track + 1) + ", châssis " + car + ", roues " + wheels + ", moteur " + motor);
                         }
                         count++;

@@ -156,7 +156,7 @@ final class SceneView extends View {
             drawLoading(canvas, w / scale, h / scale);
             if (isShown()) postInvalidateDelayed(45);
         } else if (mode == RACE && race != null) {
-            float scale = Math.min(h / 268, w / 500);
+            float scale = Math.min(h / 350, w / 675);
             canvas.scale(scale, scale);
             drawRace(canvas, w / scale, h / scale, raceHudTop / scale);
         } else {
@@ -316,17 +316,19 @@ final class SceneView extends View {
 
     private void drawRace(Canvas c, float w, float h, float hudTop) {
         double position = race.x + (race.finished ? 95 * (1 - Math.pow(1 - outroProgress, 2)) : 0);
-        float lift = (float) race.airHeight();
+        float lift = (float) race.rideHeight();
         if (race.rolledOver) lift *= (1 - outroProgress) * (1 - outroProgress);
-        float bottom = h * 0.72f + (float) race.track.contactHeight(position) + Math.min(lift * 0.44f, 60);
+        float bottom = h * 0.69f + (float) race.track.contactHeight(position) + Math.max(0, lift * 0.63f);
         float start = Math.max(0, (float) race.x - Math.min(w * 0.29f, 230f));
         scenery(c, w, h, start);
         finish(c, haze, 0, h * .38f, w, h * .9f, 0);
 
         path.reset();
         path.moveTo(0, h);
-        for (int x = 0; x < w; x += 4) path.lineTo(x, ground(bottom, x + start));
-        path.lineTo(w, ground(bottom, w + start));
+        for (int x = 0; x <= w + 4; x += 4) {
+            double wx = x + start;
+            path.lineTo(x, voidAt(wx) ? h + 10 : ground(bottom, wx));
+        }
         path.lineTo(w, h);
         path.close();
         brush.setShader(new LinearGradient(0, h * 0.47f, 0, h, race.track.groundColor,
@@ -335,6 +337,7 @@ final class SceneView extends View {
         brush.setShader(null);
 
         for (int wx = (int) start / 12 * 12; wx < start + w + 12; wx += 12) {
+            if (voidAt(wx + 6)) continue;
             float x = wx - start;
             float y = ground(bottom, wx);
             float nextY = ground(bottom, wx + 12);
@@ -360,14 +363,17 @@ final class SceneView extends View {
         for (double ramp : race.track.ramps) {
             float right = (float) ramp - start;
             if (right < -12 || right > w + 86) continue;
+            if (race.bridgeAt(ramp) >= 0) continue;
             drawRamp(c, right, ground(bottom, ramp), ground(bottom, ramp - 74));
         }
-        for (int i = race.nextCoin; i < race.track.coins.length; i++) {
+        drawObstacles(c, start, bottom, w, h);
+        for (int i = race.firstCoin(start - 24); i < race.track.coins.length; i++) {
+            if (race.taken[i]) continue;
             float wx = (float) race.track.coins[i];
             float x = wx - start;
             if (x > w + 24) break;
             if (x > -20) {
-                float y = ground(bottom, wx) - 48 - (float) Math.sin(race.seconds * 6 + i) * 3;
+                float y = bottom - (float) race.track.coinHeights[i] - (float) Math.sin(race.seconds * 6 + i) * 3;
                 coin(c, x, y);
             }
         }
@@ -396,36 +402,147 @@ final class SceneView extends View {
             pivot *= 1 - turn;
             rise += 53 * turn;
         }
+        if (race.failure == World.Hazard.GAP || race.failure == World.Hazard.BRIDGE) {
+            rise -= h * outroProgress * outroProgress;
+            pitch -= 110 * outroProgress;
+            x += 32 * outroProgress;
+        }
         int shadowAlpha = (int) Math.max(19, 110 - lift * 0.81);
-        oval(c, x - 56, y - 3, x + 57, y + 7, alpha(INK, shadowAlpha));
+        if (!voidAt(position)) oval(c, x - 56, y - 3, x + 57, y + 7, alpha(INK, shadowAlpha));
         drawMotion(c, w, h, x, y - rise);
         if (!race.airborne && !race.isOver() && race.speed > 15) {
-            if (pitch > -4) spray(c, x-39, ground(bottom, position-39), 1);
-            if (pitch < 4) spray(c, x+40, ground(bottom, position+40), .55f);
+            if (pitch > -4) spray(c, x-39, ground(bottom, position-39)-rise, 1);
+            if (pitch < 4) spray(c, x+40, ground(bottom, position+40)-rise, .55f);
         }
         drawTrackParticles(c, x, y - rise, y);
         c.save();
         c.translate(x, y - rise);
+        if (race.failure == World.Hazard.PRESS || race.failure == World.Hazard.DOOR) {
+            c.scale(1 + .21f * outroProgress, Math.max(.22f, 1 - 4 * outroProgress));
+        }
         c.rotate((float) -race.bodyAngle(position));
         c.rotate(-pitch, pivot, 0);
         double carTime = race.seconds + outroProgress;
         if (carTime == 0 && !paused) carTime = (SystemClock.uptimeMillis() % 6000) / 1000.0;
-        drawCar(c, 0, 0, (float) position * 4, race.rolledOver ? 0 : 100, carTime);
+        drawCar(c, 0, 0, (float) position * 4, race.isOver() && !race.finished ? 0 : 100, carTime);
         c.restore();
 
         drawProgress(c, w, hudTop);
         if (race.isOver()) drawRaceOutro(c, w, h, x, y, hudTop + 22);
         else if (countdown > 0) drawCountdown(c, w, h);
-        else drawTrickFeedback(c, w, hudTop + 20);
+        else if (!drawWarning(c, w, hudTop + 17)) drawTrickFeedback(c, w, hudTop + 20);
         if (paused) {
             box(c, 0, 0, w, h, 0xad101528);
             centerText(c, "Course en pause", w / 2, h / 2, 29, World.WHITE);
         }
     }
 
+    private boolean voidAt(double x) {
+        return race.track.pitAt(x) != null || race.bridgeAt(x) >= 0;
+    }
+
+    private void drawObstacles(Canvas c, float start, float bottom, float w, float h) {
+        for (int i = 0; i < race.track.obstacles.length; i++) {
+            World.Obstacle o = race.track.obstacles[i];
+            float x = (float) o.x - start;
+            if (x < -o.width-90 || x > w+165) continue;
+            float y = ground(bottom, o.x);
+            if (o.pit()) {
+                float left = o.kind == World.Hazard.BRIDGE ? x-150 : x;
+                float right = x + (float) o.width;
+                if (y < h) {
+                    box(c, left, y, right, h, 0xcf0d1127);
+                    for (int j=0; j<12; j++) {
+                        float py = y + wrap((float) race.seconds*64 + j*43, h-y+1);
+                        float px = left + wrap(j*83, right-left);
+                        line(c, px, py, px, py+9, 2, 0x7aff6578);
+                    }
+                    line(c, left, y, left, h, 4, World.PINK);
+                    line(c, right, y, right, h, 4, World.TEAL);
+                }
+                line(c, right, y, right+64, y, 4, World.TEAL);
+                if (o.kind == World.Hazard.BRIDGE) {
+                    float tip = y - (float) race.deck(i);
+                    line(c, left+42, y+92, x-44, tip+15, 13, STEEL);
+                    line(c, left+42, y+92, x-44, tip+15, 5, World.WHITE);
+                    line(c, left, y+6, x, tip+6, 15, 0xff384969);
+                    line(c, left, y, x, tip, 4, tip < y-10 ? World.TEAL : World.PINK);
+                    for (int j=1; j<=6; j++) {
+                        float u = j/7f;
+                        line(c, left+150*u-4, y+(tip-y)*u+4, left+150*u+1, y+(tip-y)*u+11, 4, World.GOLD);
+                    }
+                    circle(c, left, y+4, 10, INK);
+                    circle(c, left, y+4, 5, World.WHITE);
+                }
+                continue;
+            }
+            boolean press = o.kind == World.Hazard.PRESS;
+            float half = press ? 36 : 14;
+            float edge = y - 154 * (float) race.opening(i);
+            int lamp = edge < y-83 ? World.TEAL : World.PINK;
+            if (press) {
+                box(c, x-10, y-420, x+10, edge-31, STEEL);
+                box(c, x-6, y-420, x-1, edge-31, 0xffbccde1);
+            } else {
+                box(c, x-half, y-420, x+half, edge, 0xff1d2747);
+                for (float bar=edge-36; bar>0; bar-=16) {
+                    line(c, x-half+2, bar, x+half-2, bar, 3, 0xff53678a);
+                }
+            }
+            fillRound(c, x-half-3, edge-36, x+half+3, edge, 4, INK);
+            fillRound(c, x-half, edge-33, x+half, edge-5, 3, 0xff647595);
+            finish(c, lacquer, x-half, edge-33, x+half, edge-5, 3);
+            box(c, x-half, edge-16, x+half, edge-5, 0xff182034);
+            for (float j=x-half+3; j < x+half-7; j+=12) {
+                line(c, j, edge-6, j+6, edge-15, 4, World.GOLD);
+            }
+            line(c, x-half, edge-2, x+half, edge-2, 3, lamp);
+            circle(c, x, edge-24, 6, INK);
+            circle(c, x, edge-24, 4, lamp);
+            line(c, x-77, y-2, x+77, y-2, 3, lamp);
+            if (!press && race.triggered[i] < 0) {
+                line(c, x-450, y-36, x-450, y, 2, World.TEAL);
+                circle(c, x-450, y-36, 5, World.TEAL);
+            }
+        }
+    }
+
+    private boolean drawWarning(Canvas c, float w, float top) {
+        int i = race.approaching();
+        if (i < 0) return false;
+        World.Obstacle o = race.track.obstacles[i];
+        double d = Math.max(0, o.x - race.x);
+        if (d > Math.max(760, race.speed * 3.2)) return false;
+        boolean gap = o.kind == World.Hazard.GAP;
+        boolean bridge = o.kind == World.Hazard.BRIDGE;
+        boolean slow = race.speed < 35;
+        boolean sensor = o.kind == World.Hazard.DOOR && race.triggered[i] < 0;
+        double eta = race.arrival(d);
+        boolean ready = gap ? race.speed >= 220 : bridge ? race.openingAt(i, eta) > .53
+            : race.openingAt(i, race.arrival(Math.max(0,d-76))) > .61
+                && race.openingAt(i, race.arrival(d+76)) > .61;
+        String action;
+        if (gap) action = "Élan 220+";
+        else if (sensor) action = d > 560 && !slow ? "Ralentis" : "Approche";
+        else if (bridge && d < 90 && race.speed < 135) {
+            ready = false;
+            action = "Recule pour l’élan";
+        } else if (ready) action = slow ? "Démarre !" : bridge ? "Prends ton élan" : "Passe !";
+        else action = slow ? "Attends" : "Freine";
+        int accent = ready ? World.TEAL : gap || sensor ? World.GOLD : World.PINK;
+        float mid = w*.5f;
+        fillRound(c, mid-145, top, mid+145, top+38, 12, 0xf010172c);
+        centerText(c, o.kind.label + "  " + (int)d + " m", mid-67, top+20, 14, World.WHITE);
+        centerText(c, action, mid+63, top+20, 14, accent);
+        float extent = gap ? Math.min(1, (float)race.speed / 220) : (float)race.opening(i);
+        line(c, mid-128, top+29, mid+128, top+29, 4, STEEL);
+        if (extent > 0) line(c, mid-128, top+29, mid-128+extent*256, top+29, 4, accent);
+        return true;
+    }
+
     private void drawGhost(Canvas c, float x, float bottom, float width) {
         if (x < -70 || x > width + 70) return;
-        float y = bottom - (float) (ghost.track.contactHeight(ghost.x) + ghost.airHeight());
+        float y = bottom - (float) (ghost.track.contactHeight(ghost.x) + ghost.rideHeight());
         float pitch = (float) ghost.pitch;
         float pivot = (float) (1 - ghost.flightBlend()) * (pitch >= 0 ? -39 : 40);
         int glow = 0xbb64faff;
@@ -601,7 +718,7 @@ final class SceneView extends View {
         float mid = w / 2;
         int accent = race.finished ? World.TEAL : World.PINK;
         fillRound(c, mid - 123, top, mid + 123, top + 42, 12, 0xea121d31);
-        centerText(c, race.finished ? "ARRIVÉE !" : "RETOURNEMENT !", mid, top + 27, 23, accent);
+        centerText(c, race.finished ? "ARRIVÉE !" : race.failure != null ? race.failure.failure : "RETOURNEMENT !", mid, top + 27, 23, accent);
     }
 
     private float ground(float base, double x) {

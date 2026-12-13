@@ -11,16 +11,20 @@ final class GameAudio {
 
     private final SoundPool pool;
     private final MediaPlayer intro;
+    private static final int[] MUSIC = {R.raw.circuit_0, R.raw.circuit_1, R.raw.circuit_2,
+        R.raw.circuit_3, R.raw.circuit_4, R.raw.circuit_5};
+    private MediaPlayer music;
+    private final AudioAttributes attributes;
     private final int[] effects;
     private final int engine;
     private int engineStream, gear;
     private float rpm = .55f, gain;
-    private static final int[] UPSHIFT = {74, 128, 187, 252, 325};
+    private static final int[] UPSHIFT = {85, 156, 233, 327, 440};
     private boolean enabled;
 
     GameAudio(Context context, boolean enabled) {
         this.enabled = enabled;
-        AudioAttributes attributes = new AudioAttributes.Builder()
+        attributes = new AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build();
         intro = MediaPlayer.create(context, R.raw.space_intro, attributes, AudioManager.AUDIO_SESSION_ID_GENERATE);
         if (intro != null) {
@@ -42,7 +46,7 @@ final class GameAudio {
         this.enabled = enabled;
         if (!enabled) {
             pauseIntro();
-            stopEngine();
+            endRace();
         }
     }
 
@@ -50,20 +54,45 @@ final class GameAudio {
         if (enabled) pool.play(effects[cue.ordinal()], 0.62f, 0.62f, 1, 0, 1);
     }
 
+    void loadMusic(Context context, int track) {
+        endRace();
+        if (!enabled) return;
+        music = MediaPlayer.create(context, MUSIC[track], attributes, AudioManager.AUDIO_SESSION_ID_GENERATE);
+        if (music != null) {
+            music.setLooping(true);
+            music.setVolume(.39f, .39f);
+        }
+    }
+
+    void pauseRace(boolean paused) {
+        if (paused) stopEngine();
+        else updateEngine(0, false, false);
+        if (music == null) return;
+        if (paused && music.isPlaying()) music.pause();
+        if (!paused && enabled) music.start();
+    }
+
+    void endRace() {
+        stopEngine();
+        if (music != null) music.release();
+        music = null;
+    }
+
     void updateEngine(double speed, boolean throttle, boolean airborne) {
-        if (!enabled || (!throttle && speed < 4)) {
+        if (!enabled) {
             stopEngine();
             return;
         }
+        speed = Math.abs(speed);
         if (!airborne) {
             while (gear < UPSHIFT.length && speed > UPSHIFT[gear]) gear++;
             while (gear > 0 && speed < UPSHIFT[gear - 1] - 18) gear--;
         }
-        double redline = gear == UPSHIFT.length ? 420 : UPSHIFT[gear];
+        double redline = gear == UPSHIFT.length ? 600 : UPSHIFT[gear];
         float target = (float) Math.min(1.94, .53 + 1.23 * speed / redline
             + (throttle ? airborne ? .33 : .13 : -.12));
         rpm += (target - rpm) * (target < rpm ? .42f : .27f);
-        gain += ((throttle ? .46f : .13f) - gain) * .32f;
+        gain += ((throttle ? .48f : speed < 8 ? .24f : .16f) - gain) * .32f;
         float rate = Math.max(.5f, rpm);
         float volume = gain;
         if (engineStream == 0) {
@@ -93,6 +122,7 @@ final class GameAudio {
 
     void release() {
         if (intro != null) intro.release();
+        endRace();
         pool.release();
     }
 }
